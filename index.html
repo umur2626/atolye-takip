@@ -59,7 +59,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <input id="plate" type="text" placeholder="Plaka (örn: 26 ABC 123)" required
             class="rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase" />
-          <input id="model" type="text" placeholder="Araç / Model / Müşteri" required
+          <input id="phone" type="tel" placeholder="Telefon (örn: 0532 000 00 00)"
             class="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
         </div>
 
@@ -157,23 +157,13 @@
       appId: "1:70432900425:web:bf330406f71b1ff206c698"
     };
 
-    const USERS = {
-      umur: "1234",
-      ceren: "1234"
-    };
-
-    const ALL_STATUSES = [
-      "Sigorta Onayı",
-      "Parça Durumu",
-      "Onarımda",
-      "Boyada",
-      "Teslimat"
-    ];
+    const USERS = { umur: "1234", ceren: "1234" };
+    const ALL_STATUSES = ["Sigorta Onayı", "Parça Durumu", "Onarımda", "Boyada", "Teslimat"];
+    const URGENCY_DAYS = 2;
 
     let vehicles = [];
     let currentTab = "active";
     let currentUser = localStorage.getItem("atolye_user") || "";
-    let db = null;
     let sharedDocRef = null;
     let isRemoteUpdate = false;
 
@@ -181,14 +171,15 @@
 
     try {
       const app = initializeApp(firebaseConfig);
-      db = getFirestore(app);
+      const db = getFirestore(app);
       sharedDocRef = doc(db, "atolye", "shared_state");
 
       onSnapshot(
         sharedDocRef,
         (snap) => {
-          document.getElementById("syncStatus").textContent = "Canlı Senkron (Bulut)";
-          document.getElementById("syncStatus").className = "font-medium text-emerald-600";
+          const el = document.getElementById("syncStatus");
+          el.textContent = "Canlı Senkron (Bulut)";
+          el.className = "font-medium text-emerald-600";
           if (snap.exists() && Array.isArray(snap.data().vehicles)) {
             isRemoteUpdate = true;
             vehicles = snap.data().vehicles;
@@ -199,8 +190,9 @@
         },
         (err) => {
           console.error("Firestore dinleme hatası:", err);
-          document.getElementById("syncStatus").textContent = "Yerel Hafıza (Bulut Hatası)";
-          document.getElementById("syncStatus").className = "font-medium text-red-600";
+          const el = document.getElementById("syncStatus");
+          el.textContent = "Yerel Hafıza (Bulut Hatası)";
+          el.className = "font-medium text-red-600";
         }
       );
     } catch (e) {
@@ -217,6 +209,24 @@
           console.error("Bulut kayıt hatası:", e);
         }
       }
+    }
+
+    function normalizePhone(raw) {
+      const digits = (raw || "").replace(/\D/g, "");
+      if (!digits) return "";
+      if (digits.startsWith("90") && digits.length >= 12) return digits;
+      if (digits.startsWith("0") && digits.length === 11) return "9" + digits;
+      if (digits.length === 10 && digits.startsWith("5")) return "90" + digits;
+      return digits;
+    }
+
+    function buildWhatsAppUrl(v) {
+      const phone = normalizePhone(v.phone);
+      if (!phone) return "";
+      const text = encodeURIComponent(
+        `Merhaba, ${v.plate} plakalı aracınızın güncel durumu: ${v.status}. Tahmini teslim: ${v.deliveryDate || "-"}.`
+      );
+      return `https://wa.me/${phone}?text=${text}`;
     }
 
     function getAllowedStatuses(mobileRepair, glassDamage, partsWaiting) {
@@ -249,9 +259,7 @@
       render();
     }
 
-    if (currentUser && USERS[currentUser]) {
-      showApp();
-    }
+    if (currentUser && USERS[currentUser]) showApp();
 
     document.getElementById("loginForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -277,14 +285,10 @@
 
     window.switchTab = (tab) => {
       currentTab = tab;
-      document.getElementById("tabActive").className =
-        tab === "active"
-          ? "px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white"
-          : "px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700";
-      document.getElementById("tabArchived").className =
-        tab === "archived"
-          ? "px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white"
-          : "px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700";
+      const activeCls = "px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white";
+      const idleCls = "px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700";
+      document.getElementById("tabActive").className = tab === "active" ? activeCls : idleCls;
+      document.getElementById("tabArchived").className = tab === "archived" ? activeCls : idleCls;
       render();
     };
 
@@ -301,7 +305,7 @@
       const v = {
         id: Date.now().toString(),
         plate: document.getElementById("plate").value.trim().toUpperCase(),
-        model: document.getElementById("model").value.trim(),
+        phone: document.getElementById("phone").value.trim(),
         mobileRepair: m,
         glassDamage: g,
         partsWaiting: p,
@@ -335,9 +339,7 @@
       v[field] = value;
 
       const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
-      if (!allowed.includes(v.status)) {
-        v.status = allowed[0];
-      }
+      if (!allowed.includes(v.status)) v.status = allowed[0];
       v.updatedBy = currentUser;
       v.updatedAt = Date.now();
       await saveVehicles();
@@ -365,8 +367,7 @@
       const blob = new Blob([JSON.stringify(vehicles, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      const d = new Date().toISOString().slice(0, 10);
-      a.download = `atolye-yedek-${d}.json`;
+      a.download = `atolye-yedek-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
     };
 
@@ -405,17 +406,19 @@
 
       container.innerHTML = list.map((v) => {
         const diff = daysUntil(v.deliveryDate);
-        const isUrgent = !v.archived && diff <= 3;
+        const isUrgent = !v.archived && diff <= URGENCY_DAYS;
         const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
         const diffLabel =
           diff < 0 ? `${Math.abs(diff)} gün gecikti!` : diff === 0 ? "Teslim BUGÜN!" : `${diff} gün kaldı`;
+        const waUrl = buildWhatsAppUrl(v);
+        const legacyModel = v.model ? `<span class="text-xs text-slate-500 ml-2">${v.model}</span>` : "";
 
         return `
           <div class="bg-white rounded-2xl shadow-sm p-4 border border-slate-200 ${isUrgent ? "urgent-card" : ""}">
             <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
               <div>
                 <span class="text-base font-bold">${v.plate}</span>
-                <span class="text-sm text-slate-600 ml-2">${v.model}</span>
+                ${legacyModel}
                 <div class="text-xs text-slate-500 mt-0.5">
                   Teslim: <b>${v.deliveryDate || "-"}</b> · Güncelleyen: ${v.updatedBy || "-"}
                 </div>
@@ -426,6 +429,15 @@
                 ${v.mobileRepair === "Var" ? `<span class="text-xs bg-purple-100 text-purple-800 font-semibold px-2 py-1 rounded-full">Mobil Onarım</span>` : ""}
                 ${v.glassDamage === "Evet" ? `<span class="text-xs bg-cyan-100 text-cyan-800 font-semibold px-2 py-1 rounded-full">Cam Hasarı</span>` : ""}
               </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <input type="tel" value="${v.phone || ""}" placeholder="Telefon no"
+                onchange="updateField('${v.id}','phone',this.value)"
+                class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white w-40" />
+              ${waUrl
+                ? `<a href="${waUrl}" target="_blank" rel="noopener" class="text-xs px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">WhatsApp</a>`
+                : `<span class="text-xs text-slate-400">WhatsApp için no gir</span>`}
             </div>
 
             ${v.note ? `<p class="text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 mb-3">${v.note}</p>` : ""}
