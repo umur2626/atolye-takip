@@ -1,715 +1,487 @@
 <!DOCTYPE html>
-<html lang="tr" class="dark">
+<html lang="tr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Atölye Araç Takip</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
-          colors: {
-            slate: {
-              850: '#152033',
-              900: '#0f172a',
-              950: '#090e1a'
-            }
-          }
-        }
-      }
-    };
-  </script>
   <style>
-    * { -webkit-tap-highlight-color: transparent; }
-    body { background-color: #0f172a; color: #f8fafc; }
-    @keyframes pulse-red {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
-      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
-    }
-    .alert-pulse { animation: pulse-red 2s infinite; }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .urgent-card { border: 2px solid #dc2626 !important; background-color: #fef2f2 !important; }
+    .urgent-badge { background-color: #dc2626; color: #fff; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
   </style>
 </head>
-<body class="font-sans min-h-screen flex flex-col bg-slate-900 text-slate-100 antialiased selection:bg-sky-500 selection:text-white">
+<body class="bg-slate-100 text-slate-900 min-h-screen">
 
-  <!-- Toast Bildirim Konteyneri -->
-  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
-
-  <!-- 1. GİRİŞ EKRANI (AUTH) -->
-  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-850">
-    <div class="w-full max-w-sm bg-slate-800/90 border border-slate-700/80 rounded-2xl p-6 shadow-2xl backdrop-blur">
-      <div class="flex flex-col items-center text-center mb-6">
-        <div class="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center mb-3">
-          <svg class="w-8 h-8 text-sky-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12"/>
-          </svg>
-        </div>
-        <h1 class="text-xl font-bold tracking-tight text-white">Atölye Araç Takip</h1>
-        <p class="text-xs text-slate-400 mt-1">Admin Paneli Girişi</p>
-      </div>
-
-      <form id="login-form" class="space-y-4">
+  <!-- GİRİŞ EKRANI -->
+  <div id="loginScreen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-lg p-6">
+      <h1 class="text-xl font-bold text-center text-slate-800 mb-6">Atölye Araç Takip</h1>
+      <form id="loginForm" class="space-y-4">
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Kullanıcı Adı</label>
-          <input id="login-user" type="text" autocomplete="username" required placeholder="umur"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent text-sm" />
+          <label class="block text-sm font-medium text-slate-700 mb-1">Kullanıcı Adı</label>
+          <input id="username" type="text" autocomplete="off" required
+            class="w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-600" />
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Şifre</label>
-          <input id="login-pass" type="password" autocomplete="current-password" required placeholder="••••"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent text-sm" />
+          <label class="block text-sm font-medium text-slate-700 mb-1">Şifre</label>
+          <input id="password" type="password" required
+            class="w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-600" />
         </div>
-        <button type="submit"
-          class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-bold text-sm transition shadow-lg shadow-sky-500/20">
+        <p id="loginError" class="text-sm text-red-600 hidden">Kullanıcı adı veya şifre hatalı.</p>
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl">
           Giriş Yap
         </button>
       </form>
-      <p class="text-[11px] text-center text-slate-500 mt-5">Demo erişim: <span class="text-slate-300 font-medium">umur</span> / <span class="text-slate-300 font-medium">1234</span></p>
     </div>
   </div>
 
-  <!-- 2. ANA UYGULAMA -->
-  <div id="app-shell" class="hidden flex-col min-h-screen pb-24">
-    <!-- Üst Header -->
-    <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 py-3">
-      <div class="max-w-3xl mx-auto flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
-            <svg class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25-2.25l3.276-3.276a4.5 4.5 0 00-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437l1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008z"/>
-            </svg>
-          </div>
-          <div>
-            <h1 class="text-sm sm:text-base font-bold text-white leading-tight">Atölye Araç Takip</h1>
-            <p class="text-[11px] text-slate-400">Hoş geldin, <span class="text-sky-400 font-semibold">umur</span></p>
-          </div>
+  <!-- ANA PANEL -->
+  <div id="appScreen" class="hidden max-w-3xl mx-auto p-4 pb-20">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h1 class="text-xl font-bold">Araç Takip Paneli</h1>
+        <p class="text-xs text-slate-500">
+          Kullanıcı: <span id="currentUserLabel" class="font-semibold"></span> ·
+          Durum: <span id="syncStatus" class="font-medium text-amber-600">Bağlanıyor...</span>
+        </p>
+      </div>
+      <button onclick="logout()" class="text-sm bg-slate-200 hover:bg-slate-300 px-3 py-1.5 rounded-lg font-medium">
+        Çıkış
+      </button>
+    </div>
+
+    <!-- YENİ ARAÇ FORMU -->
+    <div class="bg-white rounded-2xl shadow-sm p-4 mb-4">
+      <h2 class="text-base font-bold mb-3">Yeni Araç Ekle</h2>
+      <form id="vehicleForm" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input id="plate" type="text" placeholder="Plaka (örn: 26 ABC 123)" required
+            class="rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase" />
+          <input id="model" type="text" placeholder="Araç / Model / Müşteri" required
+            class="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
         </div>
-        <button id="logout-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">
-          Çıkış Yap
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+          <label class="flex flex-col">
+            <span class="text-xs text-slate-500 mb-1">Mobil Onarım</span>
+            <select id="mobileRepair" class="rounded-xl border border-slate-300 px-2 py-2 bg-white">
+              <option value="Yok">Yok</option>
+              <option value="Var">Var</option>
+            </select>
+          </label>
+
+          <label class="flex flex-col">
+            <span class="text-xs text-slate-500 mb-1">Cam Hasarı</span>
+            <select id="glassDamage" class="rounded-xl border border-slate-300 px-2 py-2 bg-white">
+              <option value="Hayır">Hayır</option>
+              <option value="Evet">Evet</option>
+            </select>
+          </label>
+
+          <label class="flex flex-col">
+            <span class="text-xs text-slate-500 mb-1">Yedek Parça</span>
+            <select id="partsWaiting" class="rounded-xl border border-slate-300 px-2 py-2 bg-white">
+              <option value="Hayır">Beklemiyor</option>
+              <option value="Evet">Bekliyor</option>
+            </select>
+          </label>
+
+          <label class="flex flex-col">
+            <span class="text-xs text-slate-500 mb-1">Mekanik Hasar</span>
+            <select id="mechanicalDamage" class="rounded-xl border border-slate-300 px-2 py-2 bg-white">
+              <option value="Hayır">Yok</option>
+              <option value="Evet">Var</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <label class="flex flex-col">
+            <span class="text-xs text-slate-500 mb-1">Durum</span>
+            <select id="status" class="rounded-xl border border-slate-300 px-3 py-2 bg-white"></select>
+          </label>
+          <label class="flex flex-col">
+            <span class="text-xs text-slate-500 mb-1">Tahmini Teslim Tarihi</span>
+            <input id="deliveryDate" type="date" required
+              class="rounded-xl border border-slate-300 px-3 py-2 bg-white" />
+          </label>
+        </div>
+
+        <input id="note" type="text" placeholder="Not / Ek açıklama (isteğe bağlı)"
+          class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl text-sm">
+          Aracı Kaydet
+        </button>
+      </form>
+    </div>
+
+    <!-- SEKMELER & YEDEK -->
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div class="flex gap-2">
+        <button id="tabActive" onclick="switchTab('active')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white">
+          Aktif (<span id="activeCount">0</span>)
+        </button>
+        <button id="tabArchived" onclick="switchTab('archived')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700">
+          Arşiv (<span id="archivedCount">0</span>)
         </button>
       </div>
-    </header>
-
-    <!-- İçerik Alanı -->
-    <main class="flex-1 w-full max-w-3xl mx-auto px-4 pt-4">
-
-      <!-- SEKME 1: AKTİF ARAÇLAR -->
-      <section id="tab-active" class="space-y-4">
-        <!-- KPI Kartları -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div class="bg-slate-800/80 border border-slate-700/70 rounded-2xl p-3">
-            <div class="text-[11px] text-slate-400 font-medium">Aktif</div>
-            <div id="kpi-active" class="text-2xl font-extrabold text-white mt-0.5">0</div>
-          </div>
-          <div class="bg-red-950/50 border border-red-500/40 rounded-2xl p-3">
-            <div class="text-[11px] text-red-300 font-medium">Uyarı (2+ Gün)</div>
-            <div id="kpi-overdue" class="text-2xl font-extrabold text-red-400 mt-0.5">0</div>
-          </div>
-          <div class="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-3">
-            <div class="text-[11px] text-amber-300 font-medium">Parça Bekleyen</div>
-            <div id="kpi-parts" class="text-2xl font-extrabold text-amber-400 mt-0.5">0</div>
-          </div>
-          <div class="bg-emerald-950/40 border border-emerald-500/40 rounded-2xl p-3">
-            <div class="text-[11px] text-emerald-300 font-medium">Kapanan</div>
-            <div id="kpi-closed" class="text-2xl font-extrabold text-emerald-400 mt-0.5">0</div>
-          </div>
-        </div>
-
-        <!-- Arama ve Filtre -->
-        <div class="space-y-2.5">
-          <div class="relative">
-            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
-            </svg>
-            <input id="search-input" type="text" placeholder="Plaka veya telefon ara..."
-              class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-800/90 border border-slate-700 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500" />
-          </div>
-          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            <button data-filter="all" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-sky-500 text-slate-950 transition">Tümü</button>
-            <button data-filter="overdue" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-800 text-red-300 border border-red-500/30 transition">Uyarı Verenler (2+ Gün)</button>
-            <button data-filter="parts" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-800 text-amber-300 border border-amber-500/30 transition">Parça Bekleyenler</button>
-          </div>
-        </div>
-
-        <!-- Araç Listesi -->
-        <div id="active-list" class="space-y-3"></div>
-      </section>
-
-      <!-- SEKME 2: ADMIN / ARAÇ EKLE -->
-      <section id="tab-admin" class="hidden space-y-4">
-        <div class="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg">
-          <div class="flex items-center justify-between mb-4">
-            <div>
-              <h2 class="text-base font-bold text-white">Yeni Araç Kaydı</h2>
-              <p class="text-xs text-slate-400 mt-0.5">Yedek parça bekleyen araç doğrudan boyaya alınamaz.</p>
-            </div>
-            <span class="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-[11px] font-semibold text-sky-300">Admin</span>
-          </div>
-
-          <form id="vehicle-form" class="space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Plaka *</label>
-                <input id="f-plate" type="text" required placeholder="26 ABC 123"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white uppercase font-semibold tracking-wider placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Telefon Numarası *</label>
-                <input id="f-phone" type="tel" required placeholder="05XX XXX XX XX"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Araç Durumu *</label>
-                <select id="f-status"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm">
-                  <option value="Sigorta Onayında">Sigorta Onayında</option>
-                  <option value="Onarımda">Onarımda</option>
-                  <option value="Boyada">Boyada</option>
-                  <option value="Toplamada">Toplamada</option>
-                  <option value="Fatura Onayında">Fatura Onayında</option>
-                  <option value="Teslim Onayında">Teslim Onayında</option>
-                  <option value="Teslim">Teslim</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Son Bilgi Verilen Tarih *</label>
-                <input id="f-last-date" type="date" required
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Yedek Parça Bekliyor</label>
-                <select id="f-parts"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm">
-                  <option value="Hayır">Hayır</option>
-                  <option value="Evet">Evet</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Mekanik Hasar</label>
-                <select id="f-mech"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm">
-                  <option value="Yok">Yok</option>
-                  <option value="Var">Var</option>
-                </select>
-              </div>
-            </div>
-
-            <div id="form-rule-warning" class="hidden p-3 rounded-xl bg-red-950/70 border border-red-500/60 text-red-200 text-xs font-medium">
-              ⚠️ Yedek parça bekleniyor! Parça gelmeden araç <strong>Boyada</strong> durumuna alınamaz.
-            </div>
-
-            <button type="submit"
-              class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-bold text-sm transition shadow-lg shadow-sky-500/20">
-              + Aracı Kaydet
-            </button>
-          </form>
-        </div>
-
-        <div class="bg-slate-800/50 border border-slate-700/60 rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div>
-            <h3 class="text-xs font-bold text-slate-200">Örnek Verileri Sıfırla</h3>
-            <p class="text-[11px] text-slate-400 mt-0.5">İlk 3 örnek kaydı tekrar yükler.</p>
-          </div>
-          <button id="reset-demo-btn" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-white shrink-0 transition">
-            Sıfırla
-          </button>
-        </div>
-      </section>
-
-      <!-- SEKME 3: KAPANAN DOSYALAR -->
-      <section id="tab-closed" class="hidden space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <h2 class="text-base font-bold text-white">Kapanan Dosyalar</h2>
-            <p class="text-xs text-slate-400">Teslim edilen araçlar otomatik olarak burada arşivlenir.</p>
-          </div>
-          <span id="closed-count-badge" class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-xs font-bold text-emerald-300">0</span>
-        </div>
-        <div id="closed-list" class="space-y-3"></div>
-      </section>
-
-    </main>
-
-    <!-- Alt Mobil Navigasyon -->
-    <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur border-t border-slate-800 px-2 py-2">
-      <div class="max-w-md mx-auto grid grid-cols-3 gap-1">
-        <button data-tab="active" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-sky-400 bg-sky-500/10 transition">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25"/>
-          </svg>
-          <span class="text-[11px] font-semibold mt-0.5">Aktif Araçlar</span>
+      <div class="flex gap-2">
+        <button onclick="exportJSON()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">
+          Yedek İndir
         </button>
-        <button data-tab="admin" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-slate-200 transition">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
-          </svg>
-          <span class="text-[11px] font-semibold mt-0.5">Admin / Ekle</span>
-        </button>
-        <button data-tab="closed" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-slate-200 transition">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0l-3-3m3 3l3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"/>
-          </svg>
-          <span class="text-[11px] font-semibold mt-0.5">Kapanan</span>
-        </button>
+        <label class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-700 text-white cursor-pointer">
+          Yedek Yükle
+          <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
+        </label>
       </div>
-    </nav>
+    </div>
+
+    <!-- ARAÇ LİSTESİ -->
+    <div id="vehicleList" class="space-y-3"></div>
   </div>
 
-  <script>
-    const STORAGE_KEY = 'atolye_vehicles_v2';
-    const AUTH_KEY = 'atolye_auth_v2';
-    const STATUSES = [
-      'Sigorta Onayında',
-      'Onarımda',
-      'Boyada',
-      'Toplamada',
-      'Fatura Onayında',
-      'Teslim Onayında',
-      'Teslim'
+  <!-- Firebase SDK (Canlı Senkronizasyon) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyC0JmKUPg6zNZ6ZB_iWBhJPx590Vyv8A4o",
+      authDomain: "atolye-takip-ba046.firebaseapp.com",
+      projectId: "atolye-takip-ba046",
+      storageBucket: "atolye-takip-ba046.firebasestorage.app",
+      messagingSenderId: "70432900425",
+      appId: "1:70432900425:web:bf330406f71b1ff206c698"
+    };
+
+    const USERS = {
+      umur: "1234",
+      ceren: "1234"
+    };
+
+    const ALL_STATUSES = [
+      "Sigorta Onayı",
+      "Parça Durumu",
+      "Onarımda",
+      "Boyada",
+      "Teslimat"
     ];
 
-    let activeFilter = 'all';
+    let vehicles = [];
+    let currentTab = "active";
+    let currentUser = localStorage.getItem("atolye_user") || "";
+    let db = null;
+    let sharedDocRef = null;
+    let isRemoteUpdate = false;
 
-    function todayISO() {
-      const d = new Date();
-      return d.toISOString().split('T')[0];
-    }
+    const STORAGE_KEY = "atolye_vehicles_v2";
 
-    function daysAgoISO(days) {
-      const d = new Date();
-      d.setDate(d.getDate() - days);
-      return d.toISOString().split('T')[0];
-    }
+    try {
+      const app = initializeApp(firebaseConfig);
+      db = getFirestore(app);
+      sharedDocRef = doc(db, "atolye", "shared_state");
 
-    function daysDiffFromToday(dateStr) {
-      if (!dateStr) return 0;
-      const now = new Date(todayISO() + 'T00:00:00');
-      const target = new Date(dateStr + 'T00:00:00');
-      const diff = Math.floor((now - target) / (1000 * 60 * 60 * 24));
-      return isNaN(diff) ? 0 : Math.max(0, diff);
-    }
-
-    function formatTRDate(dateStr) {
-      if (!dateStr) return '-';
-      const parts = dateStr.split('-');
-      return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : dateStr;
-    }
-
-    function cleanPhoneForWA(phone) {
-      const digits = (phone || '').replace(/\D/g, '');
-      if (digits.startsWith('90') && digits.length === 12) return digits;
-      if (digits.startsWith('0') && digits.length === 11) return '9' + digits;
-      if (digits.length === 10) return '90' + digits;
-      return digits;
-    }
-
-    function showToast(msg, type = 'info') {
-      const container = document.getElementById('toast-container');
-      const colors = {
-        error: 'bg-red-600 border-red-400 text-white',
-        success: 'bg-emerald-600 border-emerald-400 text-white',
-        warn: 'bg-amber-500 border-amber-300 text-slate-950',
-        info: 'bg-slate-800 border-slate-600 text-white'
-      };
-      const el = document.createElement('div');
-      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
-      el.textContent = msg;
-      container.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(-8px)';
-        setTimeout(() => el.remove(), 300);
-      }, 3200);
-    }
-
-    function getSeedData() {
-      return [
-        {
-          id: 'seed-1',
-          plate: '26 ABC 123',
-          phone: '0532 456 78 90',
-          status: 'Sigorta Onayında',
-          waitingParts: 'Hayır',
-          mechanicalDamage: 'Yok',
-          lastInformedDate: daysAgoISO(3),
-          closedAt: null
+      onSnapshot(
+        sharedDocRef,
+        (snap) => {
+          document.getElementById("syncStatus").textContent = "Canlı Senkron (Bulut)";
+          document.getElementById("syncStatus").className = "font-medium text-emerald-600";
+          if (snap.exists() && Array.isArray(snap.data().vehicles)) {
+            isRemoteUpdate = true;
+            vehicles = snap.data().vehicles;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles));
+            render();
+            isRemoteUpdate = false;
+          }
         },
-        {
-          id: 'seed-2',
-          plate: '06 KLM 458',
-          phone: '0541 222 33 44',
-          status: 'Onarımda',
-          waitingParts: 'Evet',
-          mechanicalDamage: 'Var',
-          lastInformedDate: daysAgoISO(1),
-          closedAt: null
-        },
-        {
-          id: 'seed-3',
-          plate: '34 XYZ 789',
-          phone: '0555 888 99 00',
-          status: 'Boyada',
-          waitingParts: 'Hayır',
-          mechanicalDamage: 'Yok',
-          lastInformedDate: todayISO(),
-          closedAt: null
+        (err) => {
+          console.error("Firestore dinleme hatası:", err);
+          document.getElementById("syncStatus").textContent = "Yerel Hafıza (Bulut Hatası)";
+          document.getElementById("syncStatus").className = "font-medium text-red-600";
         }
-      ];
+      );
+    } catch (e) {
+      console.error("Firebase bağlantı hatası:", e);
+      vehicles = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
     }
 
-    function loadVehicles() {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        const seed = getSeedData();
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-        return seed;
-      }
-      try { return JSON.parse(raw) || []; } catch { return []; }
-    }
-
-    function saveVehicles(list) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    }
-
-    // AUTH
-    function checkAuth() {
-      const loggedIn = localStorage.getItem(AUTH_KEY) === 'true';
-      document.getElementById('login-screen').classList.toggle('hidden', loggedIn);
-      document.getElementById('app-shell').classList.toggle('hidden', !loggedIn);
-      document.getElementById('app-shell').classList.toggle('flex', loggedIn);
-      if (loggedIn) {
-        document.getElementById('f-last-date').value = todayISO();
-        renderAll();
+    async function saveVehicles() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles));
+      if (sharedDocRef && !isRemoteUpdate) {
+        try {
+          await setDoc(sharedDocRef, { vehicles, updatedAt: Date.now() });
+        } catch (e) {
+          console.error("Bulut kayıt hatası:", e);
+        }
       }
     }
 
-    document.getElementById('login-form').addEventListener('submit', (e) => {
+    function getAllowedStatuses(mobileRepair, glassDamage, partsWaiting) {
+      if (mobileRepair === "Var") return ["Onarımda"];
+      if (glassDamage === "Evet") return ["Sigorta Onayı", "Parça Durumu"];
+      if (partsWaiting === "Evet") return ALL_STATUSES.filter((s) => s !== "Boyada");
+      return ALL_STATUSES;
+    }
+
+    function refreshFormStatusOptions() {
+      const m = document.getElementById("mobileRepair").value;
+      const g = document.getElementById("glassDamage").value;
+      const p = document.getElementById("partsWaiting").value;
+      const statusEl = document.getElementById("status");
+      const allowed = getAllowedStatuses(m, g, p);
+      const prev = statusEl.value;
+      statusEl.innerHTML = allowed.map((s) => `<option value="${s}">${s}</option>`).join("");
+      if (allowed.includes(prev)) statusEl.value = prev;
+    }
+
+    document.getElementById("mobileRepair").addEventListener("change", refreshFormStatusOptions);
+    document.getElementById("glassDamage").addEventListener("change", refreshFormStatusOptions);
+    document.getElementById("partsWaiting").addEventListener("change", refreshFormStatusOptions);
+    refreshFormStatusOptions();
+
+    function showApp() {
+      document.getElementById("loginScreen").classList.add("hidden");
+      document.getElementById("appScreen").classList.remove("hidden");
+      document.getElementById("currentUserLabel").textContent = currentUser;
+      render();
+    }
+
+    if (currentUser && USERS[currentUser]) {
+      showApp();
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", (e) => {
       e.preventDefault();
-      const u = document.getElementById('login-user').value.trim();
-      const p = document.getElementById('login-pass').value.trim();
-      if (u === 'umur' && p === '1234') {
-        localStorage.setItem(AUTH_KEY, 'true');
-        showToast('Giriş başarılı!', 'success');
-        checkAuth();
+      const u = document.getElementById("username").value.trim().toLowerCase();
+      const p = document.getElementById("password").value;
+      if (USERS[u] && USERS[u] === p) {
+        currentUser = u;
+        localStorage.setItem("atolye_user", u);
+        document.getElementById("loginError").classList.add("hidden");
+        showApp();
       } else {
-        showToast('Kullanıcı adı veya şifre hatalı!', 'error');
+        document.getElementById("loginError").classList.remove("hidden");
       }
     });
 
-    document.getElementById('logout-btn').addEventListener('click', () => {
-      localStorage.removeItem(AUTH_KEY);
-      checkAuth();
-      showToast('Çıkış yapıldı.', 'info');
-    });
+    window.logout = () => {
+      localStorage.removeItem("atolye_user");
+      currentUser = "";
+      document.getElementById("appScreen").classList.add("hidden");
+      document.getElementById("loginScreen").classList.remove("hidden");
+      document.getElementById("loginForm").reset();
+    };
 
-    // TAB NAVIGATION
-    function switchTab(tabName) {
-      ['active', 'admin', 'closed'].forEach(t => {
-        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
-      });
-      document.querySelectorAll('.nav-btn').forEach(btn => {
-        const isActive = btn.dataset.tab === tabName;
-        btn.classList.toggle('text-sky-400', isActive);
-        btn.classList.toggle('bg-sky-500/10', isActive);
-        btn.classList.toggle('text-slate-400', !isActive);
-      });
-      renderAll();
-    }
+    window.switchTab = (tab) => {
+      currentTab = tab;
+      document.getElementById("tabActive").className =
+        tab === "active"
+          ? "px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white"
+          : "px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700";
+      document.getElementById("tabArchived").className =
+        tab === "archived"
+          ? "px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white"
+          : "px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700";
+      render();
+    };
 
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
-
-    // FILTER PILLS
-    document.querySelectorAll('.filter-pill').forEach(pill => {
-      pill.addEventListener('click', () => {
-        activeFilter = pill.dataset.filter;
-        document.querySelectorAll('.filter-pill').forEach(p => {
-          const selected = p.dataset.filter === activeFilter;
-          p.className = selected
-            ? 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-sky-500 text-slate-950 transition'
-            : p.dataset.filter === 'overdue'
-              ? 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-800 text-red-300 border border-red-500/30 transition'
-              : p.dataset.filter === 'parts'
-                ? 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-800 text-amber-300 border border-amber-500/30 transition'
-                : 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700 transition';
-        });
-        renderAll();
-      });
-    });
-
-    document.getElementById('search-input').addEventListener('input', renderAll);
-
-    // ADMIN FORM VALIDATION
-    function updateFormRuleWarning() {
-      const parts = document.getElementById('f-parts').value;
-      const status = document.getElementById('f-status').value;
-      const blocked = parts === 'Evet' && status === 'Boyada';
-      document.getElementById('form-rule-warning').classList.toggle('hidden', !blocked);
-    }
-    document.getElementById('f-parts').addEventListener('change', updateFormRuleWarning);
-    document.getElementById('f-status').addEventListener('change', updateFormRuleWarning);
-
-    document.getElementById('vehicle-form').addEventListener('submit', (e) => {
+    document.getElementById("vehicleForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const plate = document.getElementById('f-plate').value.trim().toUpperCase();
-      const phone = document.getElementById('f-phone').value.trim();
-      const status = document.getElementById('f-status').value;
-      const waitingParts = document.getElementById('f-parts').value;
-      const mechanicalDamage = document.getElementById('f-mech').value;
-      const lastInformedDate = document.getElementById('f-last-date').value || todayISO();
+      const m = document.getElementById("mobileRepair").value;
+      const g = document.getElementById("glassDamage").value;
+      const p = document.getElementById("partsWaiting").value;
+      const mech = document.getElementById("mechanicalDamage").value;
+      const allowed = getAllowedStatuses(m, g, p);
+      let status = document.getElementById("status").value;
+      if (!allowed.includes(status)) status = allowed[0];
 
-      if (waitingParts === 'Evet' && status === 'Boyada') {
-        showToast('Yedek parça bekleniyor! Parça gelmeden boyaya geçemez.', 'error');
-        return;
-      }
-
-      const list = loadVehicles();
-      const newItem = {
-        id: 'v-' + Date.now(),
-        plate,
-        phone,
+      const v = {
+        id: Date.now().toString(),
+        plate: document.getElementById("plate").value.trim().toUpperCase(),
+        model: document.getElementById("model").value.trim(),
+        mobileRepair: m,
+        glassDamage: g,
+        partsWaiting: p,
+        mechanicalDamage: mech,
         status,
-        waitingParts,
-        mechanicalDamage,
-        lastInformedDate,
-        closedAt: status === 'Teslim' ? new Date().toISOString() : null
+        deliveryDate: document.getElementById("deliveryDate").value,
+        note: document.getElementById("note").value.trim(),
+        archived: false,
+        updatedBy: currentUser,
+        updatedAt: Date.now()
       };
-      list.unshift(newItem);
-      saveVehicles(list);
-
+      vehicles.unshift(v);
+      await saveVehicles();
       e.target.reset();
-      document.getElementById('f-last-date').value = todayISO();
-      updateFormRuleWarning();
-
-      if (status === 'Teslim') {
-        showToast(`${plate} kapanan dosyalara eklendi.`, 'success');
-        switchTab('closed');
-      } else {
-        showToast(`${plate} aktif araçlara eklendi.`, 'success');
-        switchTab('active');
-      }
+      refreshFormStatusOptions();
+      render();
     });
 
-    document.getElementById('reset-demo-btn').addEventListener('click', () => {
-      saveVehicles(getSeedData());
-      renderAll();
-      showToast('Örnek veriler yüklendi.', 'info');
-    });
-
-    // ACTIONS ON CARDS
-    window.updateVehicleStatus = function(id, newStatus) {
-      const list = loadVehicles();
-      const idx = list.findIndex(v => v.id === id);
-      if (idx === -1) return;
-      const v = list[idx];
-
-      if (newStatus === 'Boyada' && v.waitingParts === 'Evet') {
-        showToast('Yedek parça bekleniyor! Parça gelmeden boyaya geçemez.', 'error');
-        renderAll();
-        return;
-      }
-
-      v.status = newStatus;
-      if (newStatus === 'Teslim') {
-        v.closedAt = new Date().toISOString();
-        showToast(`${v.plate} teslim edildi, Kapanan Dosyalara taşındı.`, 'success');
-      } else {
-        showToast(`${v.plate} durumu güncellendi: ${newStatus}`, 'info');
-      }
-      saveVehicles(list);
-      renderAll();
-    };
-
-    window.toggleParts = function(id) {
-      const list = loadVehicles();
-      const v = list.find(x => x.id === id);
-      if (!v) return;
-      if (v.waitingParts === 'Hayır' && v.status === 'Boyada') {
-        showToast('Araç boyada olduğu için yedek parça bekliyor yapılamaz.', 'warn');
-        return;
-      }
-      v.waitingParts = v.waitingParts === 'Evet' ? 'Hayır' : 'Evet';
-      saveVehicles(list);
-      renderAll();
-    };
-
-    window.toggleMech = function(id) {
-      const list = loadVehicles();
-      const v = list.find(x => x.id === id);
-      if (!v) return;
-      v.mechanicalDamage = v.mechanicalDamage === 'Var' ? 'Yok' : 'Var';
-      saveVehicles(list);
-      renderAll();
-    };
-
-    window.markInformedToday = function(id) {
-      const list = loadVehicles();
-      const v = list.find(x => x.id === id);
-      if (!v) return;
-      v.lastInformedDate = todayISO();
-      saveVehicles(list);
-      showToast(`${v.plate} için bilgi verildi olarak güncellendi.`, 'success');
-      renderAll();
-    };
-
-    window.restoreVehicle = function(id) {
-      const list = loadVehicles();
-      const v = list.find(x => x.id === id);
-      if (!v) return;
-      v.status = 'Teslim Onayında';
-      v.closedAt = null;
-      saveVehicles(list);
-      showToast(`${v.plate} aktif araçlara geri alındı.`, 'info');
-      renderAll();
-    };
-
-    window.deleteVehicle = function(id) {
-      const list = loadVehicles().filter(x => x.id !== id);
-      saveVehicles(list);
-      showToast('Kayıt kalıcı olarak silindi.', 'info');
-      renderAll();
-    };
-
-    // RENDER
-    function renderAll() {
-      const all = loadVehicles();
-      const active = all.filter(v => v.status !== 'Teslim');
-      const closed = all.filter(v => v.status === 'Teslim');
-      const overdueCount = active.filter(v => daysDiffFromToday(v.lastInformedDate) >= 2).length;
-      const partsCount = active.filter(v => v.waitingParts === 'Evet').length;
-
-      document.getElementById('kpi-active').textContent = active.length;
-      document.getElementById('kpi-overdue').textContent = overdueCount;
-      document.getElementById('kpi-parts').textContent = partsCount;
-      document.getElementById('kpi-closed').textContent = closed.length;
-      document.getElementById('closed-count-badge').textContent = closed.length;
-
-      // Filter active
-      const q = document.getElementById('search-input').value.trim().toLowerCase();
-      let filtered = active.filter(v => {
-        if (q && !v.plate.toLowerCase().includes(q) && !v.phone.toLowerCase().includes(q)) return false;
-        if (activeFilter === 'overdue' && daysDiffFromToday(v.lastInformedDate) < 2) return false;
-        if (activeFilter === 'parts' && v.waitingParts !== 'Evet') return false;
-        return true;
-      });
-
-      // Sort overdue first
-      filtered.sort((a, b) => daysDiffFromToday(b.lastInformedDate) - daysDiffFromToday(a.lastInformedDate));
-
-      const activeEl = document.getElementById('active-list');
-      if (!filtered.length) {
-        activeEl.innerHTML = `<div class="bg-slate-800/50 border border-slate-700/60 rounded-2xl p-8 text-center text-sm text-slate-400">Gösterilecek aktif araç bulunamadı.</div>`;
-      } else {
-        activeEl.innerHTML = filtered.map(v => {
-          const days = daysDiffFromToday(v.lastInformedDate);
-          const isOverdue = days >= 2;
-          const waText = encodeURIComponent(`Merhaba, ${v.plate} plakalı aracınızın güncel atölye durumu: ${v.status}. Bilginize sunarız.`);
-          const waNum = cleanPhoneForWA(v.phone);
-          const cardClasses = isOverdue
-            ? 'bg-red-950/35 border-red-500/70 alert-pulse'
-            : 'bg-slate-800/80 border-slate-700/70';
-
-          const optionsHtml = STATUSES.map(st => {
-            const disabled = st === 'Boyada' && v.waitingParts === 'Evet';
-            return `<option value="${st}" ${v.status === st ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${st}${disabled ? ' (Parça Bekliyor)' : ''}</option>`;
-          }).join('');
-
-          return `
-            <div class="border rounded-2xl p-4 shadow-lg transition ${cardClasses}">
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-lg font-extrabold tracking-wider text-white">${v.plate}</span>
-                    ${isOverdue ? `<span class="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold animate-pulse">⚠️ BİLGİ VER! (${days} gün geçti)</span>` : ''}
-                  </div>
-                  <div class="flex items-center gap-2 mt-1">
-                    <a href="tel:${v.phone.replace(/\s+/g,'')}" class="text-xs font-medium text-sky-400 hover:underline">${v.phone}</a>
-                    <a href="https://wa.me/${waNum}?text=${waText}" target="_blank" rel="noopener"
-                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition">
-                      WhatsApp
-                    </a>
-                  </div>
-                </div>
-                <div class="text-right shrink-0">
-                  <div class="text-[10px] text-slate-400">Son Bilgi</div>
-                  <div class="text-xs font-bold ${isOverdue ? 'text-red-300' : 'text-slate-200'}">${formatTRDate(v.lastInformedDate)}</div>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3.5">
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-1">Araç Durumu</label>
-                  <select onchange="updateVehicleStatus('${v.id}', this.value)"
-                    class="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
-                    ${optionsHtml}
-                  </select>
-                </div>
-                <div class="flex items-end gap-2 sm:col-span-2">
-                  <button onclick="toggleParts('${v.id}')"
-                    class="flex-1 py-2 px-2.5 rounded-xl border text-[11px] font-bold transition ${v.waitingParts === 'Evet' ? 'bg-amber-500/20 border-amber-500/60 text-amber-300' : 'bg-slate-900 border-slate-700 text-slate-300'}">
-                    Parça: ${v.waitingParts}
-                  </button>
-                  <button onclick="toggleMech('${v.id}')"
-                    class="flex-1 py-2 px-2.5 rounded-xl border text-[11px] font-bold transition ${v.mechanicalDamage === 'Var' ? 'bg-purple-500/20 border-purple-500/60 text-purple-300' : 'bg-slate-900 border-slate-700 text-slate-300'}">
-                    Mekanik: ${v.mechanicalDamage}
-                  </button>
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-700/50">
-                <button onclick="markInformedToday('${v.id}')"
-                  class="flex-1 py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition">
-                  Bugün Bilgi Verildi
-                </button>
-                <button onclick="updateVehicleStatus('${v.id}', 'Teslim')"
-                  class="py-2 px-3 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-bold transition">
-                  Teslim Et
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
-
-      // Closed list
-      const closedEl = document.getElementById('closed-list');
-      if (!closed.length) {
-        closedEl.innerHTML = `<div class="bg-slate-800/50 border border-slate-700/60 rounded-2xl p-8 text-center text-sm text-slate-400">Henüz kapanan dosya yok.</div>`;
-      } else {
-        closedEl.innerHTML = closed.map(v => {
-          const closedDate = v.closedAt ? new Date(v.closedAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '-';
-          return `
-            <div class="bg-slate-800/70 border border-emerald-500/30 rounded-2xl p-4">
-              <div class="flex items-center justify-between gap-2">
-                <div>
-                  <div class="text-base font-extrabold tracking-wider text-white">${v.plate}</div>
-                  <div class="text-xs text-slate-400 mt-0.5">${v.phone} · Kapanış: <span class="text-emerald-300 font-medium">${closedDate}</span></div>
-                </div>
-                <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-300">Teslim</span>
-              </div>
-              <div class="flex items-center gap-2 mt-3">
-                <button onclick="restoreVehicle('${v.id}')" class="flex-1 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-white transition">Geri Al</button>
-                <button onclick="deleteVehicle('${v.id}')" class="px-4 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-xs font-semibold text-red-300 transition">Sil</button>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
+    function daysUntil(dateStr) {
+      if (!dateStr) return 999;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const target = new Date(dateStr + "T00:00:00");
+      return Math.ceil((target - today) / (1000 * 60 * 60 * 24));
     }
 
-    checkAuth();
+    window.updateField = async (id, field, value) => {
+      const idx = vehicles.findIndex((x) => x.id === id);
+      if (idx === -1) return;
+      const v = vehicles[idx];
+      v[field] = value;
+
+      const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
+      if (!allowed.includes(v.status)) {
+        v.status = allowed[0];
+      }
+      v.updatedBy = currentUser;
+      v.updatedAt = Date.now();
+      await saveVehicles();
+      render();
+    };
+
+    window.toggleArchive = async (id) => {
+      const idx = vehicles.findIndex((x) => x.id === id);
+      if (idx === -1) return;
+      vehicles[idx].archived = !vehicles[idx].archived;
+      vehicles[idx].updatedBy = currentUser;
+      vehicles[idx].updatedAt = Date.now();
+      await saveVehicles();
+      render();
+    };
+
+    window.deleteVehicle = async (id) => {
+      if (!confirm("Bu araç kaydını silmek istediğine emin misin?")) return;
+      vehicles = vehicles.filter((x) => x.id !== id);
+      await saveVehicles();
+      render();
+    };
+
+    window.exportJSON = () => {
+      const blob = new Blob([JSON.stringify(vehicles, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      const d = new Date().toISOString().slice(0, 10);
+      a.download = `atolye-yedek-${d}.json`;
+      a.click();
+    };
+
+    window.importJSON = (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (!Array.isArray(data)) throw new Error();
+          if (!confirm("Mevcut kayıtların üzerine bu yedek yüklensin mi?")) return;
+          vehicles = data;
+          await saveVehicles();
+          render();
+        } catch {
+          alert("Geçersiz yedek dosyası.");
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    function render() {
+      const activeList = vehicles.filter((v) => !v.archived);
+      const archivedList = vehicles.filter((v) => v.archived);
+      document.getElementById("activeCount").textContent = activeList.length;
+      document.getElementById("archivedCount").textContent = archivedList.length;
+
+      const list = currentTab === "active" ? activeList : archivedList;
+      const container = document.getElementById("vehicleList");
+
+      if (list.length === 0) {
+        container.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-sm text-slate-400">Bu listede araç yok.</div>`;
+        return;
+      }
+
+      container.innerHTML = list.map((v) => {
+        const diff = daysUntil(v.deliveryDate);
+        const isUrgent = !v.archived && diff <= 3;
+        const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
+        const diffLabel =
+          diff < 0 ? `${Math.abs(diff)} gün gecikti!` : diff === 0 ? "Teslim BUGÜN!" : `${diff} gün kaldı`;
+
+        return `
+          <div class="bg-white rounded-2xl shadow-sm p-4 border border-slate-200 ${isUrgent ? "urgent-card" : ""}">
+            <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
+              <div>
+                <span class="text-base font-bold">${v.plate}</span>
+                <span class="text-sm text-slate-600 ml-2">${v.model}</span>
+                <div class="text-xs text-slate-500 mt-0.5">
+                  Teslim: <b>${v.deliveryDate || "-"}</b> · Güncelleyen: ${v.updatedBy || "-"}
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${isUrgent ? `<span class="urgent-badge text-xs font-bold px-2.5 py-1 rounded-full">${diffLabel}</span>` : `<span class="text-xs bg-slate-100 px-2.5 py-1 rounded-full">${diffLabel}</span>`}
+                ${v.mechanicalDamage === "Evet" ? `<span class="text-xs bg-orange-100 text-orange-800 font-semibold px-2 py-1 rounded-full">Mekanik</span>` : ""}
+                ${v.mobileRepair === "Var" ? `<span class="text-xs bg-purple-100 text-purple-800 font-semibold px-2 py-1 rounded-full">Mobil Onarım</span>` : ""}
+                ${v.glassDamage === "Evet" ? `<span class="text-xs bg-cyan-100 text-cyan-800 font-semibold px-2 py-1 rounded-full">Cam Hasarı</span>` : ""}
+              </div>
+            </div>
+
+            ${v.note ? `<p class="text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 mb-3">${v.note}</p>` : ""}
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
+              <label class="flex flex-col">
+                <span class="text-slate-500 mb-0.5">Mobil Onarım</span>
+                <select onchange="updateField('${v.id}','mobileRepair',this.value)" class="rounded-lg border px-2 py-1.5 bg-white">
+                  <option value="Yok" ${v.mobileRepair === "Yok" ? "selected" : ""}>Yok</option>
+                  <option value="Var" ${v.mobileRepair === "Var" ? "selected" : ""}>Var</option>
+                </select>
+              </label>
+
+              <label class="flex flex-col">
+                <span class="text-slate-500 mb-0.5">Cam Hasarı</span>
+                <select onchange="updateField('${v.id}','glassDamage',this.value)" class="rounded-lg border px-2 py-1.5 bg-white">
+                  <option value="Hayır" ${v.glassDamage === "Hayır" ? "selected" : ""}>Hayır</option>
+                  <option value="Evet" ${v.glassDamage === "Evet" ? "selected" : ""}>Evet</option>
+                </select>
+              </label>
+
+              <label class="flex flex-col">
+                <span class="text-slate-500 mb-0.5">Yedek Parça</span>
+                <select onchange="updateField('${v.id}','partsWaiting',this.value)" class="rounded-lg border px-2 py-1.5 bg-white">
+                  <option value="Hayır" ${v.partsWaiting === "Hayır" ? "selected" : ""}>Beklemiyor</option>
+                  <option value="Evet" ${v.partsWaiting === "Evet" ? "selected" : ""}>Bekliyor</option>
+                </select>
+              </label>
+
+              <label class="flex flex-col">
+                <span class="text-slate-500 mb-0.5">Durum</span>
+                <select onchange="updateField('${v.id}','status',this.value)" class="rounded-lg border px-2 py-1.5 bg-white font-semibold">
+                  ${allowed.map((s) => `<option value="${s}" ${v.status === s ? "selected" : ""}>${s}</option>`).join("")}
+                </select>
+              </label>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <label class="text-xs text-slate-500 flex items-center gap-1.5">
+                Tarih:
+                <input type="date" value="${v.deliveryDate || ""}" onchange="updateField('${v.id}','deliveryDate',this.value)"
+                  class="rounded-lg border px-2 py-1 bg-white" />
+              </label>
+              <div class="flex gap-2">
+                <button onclick="toggleArchive('${v.id}')" class="text-xs px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 font-medium">
+                  ${v.archived ? "Geri Al" : "Arşivle"}
+                </button>
+                <button onclick="deleteVehicle('${v.id}')" class="text-xs px-3 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 font-medium">
+                  Sil
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
   </script>
 </body>
 </html>
