@@ -7,9 +7,24 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    .urgent-card { border: 2px solid #dc2626 !important; background-color: #fef2f2 !important; }
-    .urgent-badge { background-color: #dc2626; color: #fff; animation: pulse 2s infinite; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+    .urgent-card {
+      border: 2px solid #dc2626 !important;
+      background-color: #fef2f2 !important;
+      animation: cardFlash 1.4s ease-in-out infinite;
+    }
+    .urgent-badge {
+      background-color: #dc2626;
+      color: #fff;
+      animation: badgePulse 1.1s ease-in-out infinite;
+    }
+    @keyframes cardFlash {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+      50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+    }
+    @keyframes badgePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.65; transform: scale(1.03); }
+    }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen">
@@ -38,23 +53,65 @@
   </div>
 
   <!-- ANA PANEL -->
-  <div id="appScreen" class="hidden max-w-3xl mx-auto p-4 pb-20">
-    <div class="flex items-center justify-between mb-4">
+  <div id="appScreen" class="hidden max-w-3xl mx-auto p-4 pb-24">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
       <div>
-        <h1 class="text-xl font-bold">Araç Takip Paneli</h1>
+        <div class="flex items-center gap-2">
+          <h1 class="text-xl font-bold">Araç Takip Paneli</h1>
+          <span id="alertSummaryBadge" class="hidden text-xs font-bold px-2.5 py-0.5 rounded-full urgent-badge"></span>
+        </div>
         <p class="text-xs text-slate-500">
           Kullanıcı: <span id="currentUserLabel" class="font-semibold"></span> ·
           Durum: <span id="syncStatus" class="font-medium text-amber-600">Bağlanıyor...</span>
         </p>
       </div>
-      <button onclick="logout()" class="text-sm bg-slate-200 hover:bg-slate-300 px-3 py-1.5 rounded-lg font-medium">
-        Çıkış
-      </button>
+      <div class="flex items-center gap-2">
+        <button onclick="openAddModal()" class="text-sm bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-xl font-semibold shadow-sm">
+          + Yeni Araç Ekle
+        </button>
+        <button onclick="logout()" class="text-sm bg-slate-200 hover:bg-slate-300 px-3 py-2 rounded-xl font-medium">
+          Çıkış
+        </button>
+      </div>
     </div>
 
-    <!-- YENİ ARAÇ FORMU -->
-    <div class="bg-white rounded-2xl shadow-sm p-4 mb-4">
-      <h2 class="text-base font-bold mb-3">Yeni Araç Ekle</h2>
+    <!-- SEKMELER & YEDEK -->
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div class="flex gap-2 flex-wrap">
+        <button id="tabActive" onclick="switchTab('active')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white">
+          Aktif (<span id="activeCount">0</span>)
+        </button>
+        <button id="tabUrgent" onclick="switchTab('urgent')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-red-700 border border-red-200">
+          Uyarı (<span id="urgentCount">0</span>)
+        </button>
+        <button id="tabArchived" onclick="switchTab('archived')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700">
+          Arşiv (<span id="archivedCount">0</span>)
+        </button>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="exportJSON()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">
+          Yedek İndir
+        </button>
+        <label class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-700 text-white cursor-pointer">
+          Yedek Yükle
+          <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
+        </label>
+      </div>
+    </div>
+
+    <!-- ARAÇ LİSTESİ -->
+    <div id="vehicleList" class="space-y-3"></div>
+  </div>
+
+  <!-- YENİ ARAÇ MODAL -->
+  <div id="addModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xl rounded-2xl shadow-2xl p-5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold">Yeni Araç Ekle</h2>
+        <button onclick="closeAddModal()" class="text-sm bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg font-semibold">
+          Kapat
+        </button>
+      </div>
       <form id="vehicleForm" class="space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <input id="plate" type="text" placeholder="Plaka (örn: 26 ABC 123)" required
@@ -112,35 +169,16 @@
         <input id="note" type="text" placeholder="Not / Ek açıklama (isteğe bağlı)"
           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
 
-        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl text-sm">
-          Aracı Kaydet
-        </button>
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="closeAddModal()" class="w-1/3 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold py-2.5 rounded-xl text-sm">
+            İptal
+          </button>
+          <button type="submit" class="w-2/3 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl text-sm">
+            Aracı Kaydet
+          </button>
+        </div>
       </form>
     </div>
-
-    <!-- SEKMELER & YEDEK -->
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <div class="flex gap-2">
-        <button id="tabActive" onclick="switchTab('active')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white">
-          Aktif (<span id="activeCount">0</span>)
-        </button>
-        <button id="tabArchived" onclick="switchTab('archived')" class="px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700">
-          Arşiv (<span id="archivedCount">0</span>)
-        </button>
-      </div>
-      <div class="flex gap-2">
-        <button onclick="exportJSON()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">
-          Yedek İndir
-        </button>
-        <label class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-700 text-white cursor-pointer">
-          Yedek Yükle
-          <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
-        </label>
-      </div>
-    </div>
-
-    <!-- ARAÇ LİSTESİ -->
-    <div id="vehicleList" class="space-y-3"></div>
   </div>
 
   <!-- Firebase SDK (Canlı Senkronizasyon) -->
@@ -159,7 +197,8 @@
 
     const USERS = { umur: "1234", ceren: "1234" };
     const ALL_STATUSES = ["Sigorta Onayı", "Parça Durumu", "Onarımda", "Boyada", "Teslimat"];
-    const URGENCY_DAYS = 2;
+    const DELIVERY_ALERT_DAYS = 2;
+    const NOTIFY_INTERVAL_MS = 2 * 24 * 60 * 60 * 1000;
 
     let vehicles = [];
     let currentTab = "active";
@@ -211,6 +250,14 @@
       }
     }
 
+    window.openAddModal = () => {
+      document.getElementById("addModal").classList.remove("hidden");
+    };
+
+    window.closeAddModal = () => {
+      document.getElementById("addModal").classList.add("hidden");
+    };
+
     function normalizePhone(raw) {
       const digits = (raw || "").replace(/\D/g, "");
       if (!digits) return "";
@@ -223,11 +270,51 @@
     function buildWhatsAppUrl(v) {
       const phone = normalizePhone(v.phone);
       if (!phone) return "";
-      const text = encodeURIComponent(
-        `Merhaba, ${v.plate} plakalı aracınızın güncel durumu: ${v.status}. Tahmini teslim: ${v.deliveryDate || "-"}.`
-      );
-      return `https://wa.me/${phone}?text=${text}`;
+
+      const lines = [
+        "[Atölye Takip Sistemi · Bilgilendirme]",
+        `Merhaba, *${v.plate}* plakalı aracınızla ilgili güncel servis bilgisi aşağıdadır:`,
+        `• Durum: *${v.status}*`,
+        `• Tahmini Teslim: *${v.deliveryDate || "Belirlenmedi"}*`
+      ];
+
+      if (v.partsWaiting === "Evet") lines.push("• Parça Bilgisi: Yedek parça süreci takip ediliyor");
+      if (v.glassDamage === "Evet") lines.push("• Cam Hasarı: Cam işlemleri kapsamında değerlendiriliyor");
+      if (v.mobileRepair === "Var") lines.push("• Mobil Onarım: Mobil onarım kapsamındadır");
+      if (v.note) lines.push(`• Not: ${v.note}`);
+
+      lines.push("Detaylı bilgi için bu mesaj üzerinden dönüş yapabilirsiniz.");
+
+      return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
     }
+
+    function getNotifyState(v) {
+      const refTime = Number(v.lastNotifiedAt || v.createdAt || v.updatedAt || 0);
+      if (!refTime) return { due: true, label: "Haber Ver! (Kayıt yok)" };
+      const elapsed = Date.now() - refTime;
+      if (elapsed >= NOTIFY_INTERVAL_MS) {
+        const days = Math.floor(elapsed / (24 * 60 * 60 * 1000));
+        return { due: true, label: `Haber Ver! (${days} gün geçti)` };
+      }
+      const remHours = Math.ceil((NOTIFY_INTERVAL_MS - elapsed) / (60 * 60 * 1000));
+      const remDays = (remHours / 24).toFixed(1);
+      return { due: false, label: `Haber verildi (${remDays}g sonra)` };
+    }
+
+    window.markNotified = async (id, openWa = false) => {
+      const idx = vehicles.findIndex((x) => x.id === id);
+      if (idx === -1) return;
+      const v = vehicles[idx];
+      v.lastNotifiedAt = Date.now();
+      v.updatedBy = currentUser;
+      v.updatedAt = Date.now();
+      await saveVehicles();
+      render();
+      if (openWa) {
+        const url = buildWhatsAppUrl(v);
+        if (url) window.open(url, "_blank", "noopener");
+      }
+    };
 
     function getAllowedStatuses(mobileRepair, glassDamage, partsWaiting) {
       if (mobileRepair === "Var") return ["Onarımda"];
@@ -286,8 +373,12 @@
     window.switchTab = (tab) => {
       currentTab = tab;
       const activeCls = "px-4 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 text-white";
+      const urgentActiveCls = "px-4 py-1.5 rounded-xl text-sm font-semibold bg-red-600 text-white";
+      const urgentIdleCls = "px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-red-700 border border-red-200";
       const idleCls = "px-4 py-1.5 rounded-xl text-sm font-semibold bg-white text-slate-700";
+
       document.getElementById("tabActive").className = tab === "active" ? activeCls : idleCls;
+      document.getElementById("tabUrgent").className = tab === "urgent" ? urgentActiveCls : urgentIdleCls;
       document.getElementById("tabArchived").className = tab === "archived" ? activeCls : idleCls;
       render();
     };
@@ -302,8 +393,9 @@
       let status = document.getElementById("status").value;
       if (!allowed.includes(status)) status = allowed[0];
 
+      const now = Date.now();
       const v = {
-        id: Date.now().toString(),
+        id: now.toString(),
         plate: document.getElementById("plate").value.trim().toUpperCase(),
         phone: document.getElementById("phone").value.trim(),
         mobileRepair: m,
@@ -314,13 +406,16 @@
         deliveryDate: document.getElementById("deliveryDate").value,
         note: document.getElementById("note").value.trim(),
         archived: false,
+        createdAt: now,
+        lastNotifiedAt: now,
         updatedBy: currentUser,
-        updatedAt: Date.now()
+        updatedAt: now
       };
       vehicles.unshift(v);
       await saveVehicles();
       e.target.reset();
       refreshFormStatusOptions();
+      closeAddModal();
       render();
     });
 
@@ -330,6 +425,13 @@
       today.setHours(0, 0, 0, 0);
       const target = new Date(dateStr + "T00:00:00");
       return Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+    }
+
+    function isVehicleUrgent(v) {
+      if (v.archived) return false;
+      const diff = daysUntil(v.deliveryDate);
+      const notify = getNotifyState(v);
+      return diff <= DELIVERY_ALERT_DAYS || notify.due;
     }
 
     window.updateField = async (id, field, value) => {
@@ -392,11 +494,23 @@
 
     function render() {
       const activeList = vehicles.filter((v) => !v.archived);
+      const urgentList = activeList.filter((v) => isVehicleUrgent(v));
       const archivedList = vehicles.filter((v) => v.archived);
+
       document.getElementById("activeCount").textContent = activeList.length;
+      document.getElementById("urgentCount").textContent = urgentList.length;
       document.getElementById("archivedCount").textContent = archivedList.length;
 
-      const list = currentTab === "active" ? activeList : archivedList;
+      const summaryBadge = document.getElementById("alertSummaryBadge");
+      if (urgentList.length > 0) {
+        summaryBadge.textContent = `${urgentList.length} UYARI`;
+        summaryBadge.classList.remove("hidden");
+      } else {
+        summaryBadge.classList.add("hidden");
+      }
+
+      const list =
+        currentTab === "active" ? activeList : currentTab === "urgent" ? urgentList : archivedList;
       const container = document.getElementById("vehicleList");
 
       if (list.length === 0) {
@@ -406,7 +520,8 @@
 
       container.innerHTML = list.map((v) => {
         const diff = daysUntil(v.deliveryDate);
-        const isUrgent = !v.archived && diff <= URGENCY_DAYS;
+        const notify = getNotifyState(v);
+        const isUrgent = isVehicleUrgent(v);
         const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
         const diffLabel =
           diff < 0 ? `${Math.abs(diff)} gün gecikti!` : diff === 0 ? "Teslim BUGÜN!" : `${diff} gün kaldı`;
@@ -424,7 +539,8 @@
                 </div>
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
-                ${isUrgent ? `<span class="urgent-badge text-xs font-bold px-2.5 py-1 rounded-full">${diffLabel}</span>` : `<span class="text-xs bg-slate-100 px-2.5 py-1 rounded-full">${diffLabel}</span>`}
+                ${isUrgent ? `<span class="urgent-badge text-xs font-bold px-2.5 py-1 rounded-full">${diff <= DELIVERY_ALERT_DAYS ? diffLabel : notify.label}</span>` : `<span class="text-xs bg-slate-100 px-2.5 py-1 rounded-full">${diffLabel}</span>`}
+                ${!v.archived && notify.due ? `<span class="urgent-badge text-xs font-bold px-2.5 py-1 rounded-full">${notify.label}</span>` : `<span class="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">${notify.label}</span>`}
                 ${v.mechanicalDamage === "Evet" ? `<span class="text-xs bg-orange-100 text-orange-800 font-semibold px-2 py-1 rounded-full">Mekanik</span>` : ""}
                 ${v.mobileRepair === "Var" ? `<span class="text-xs bg-purple-100 text-purple-800 font-semibold px-2 py-1 rounded-full">Mobil Onarım</span>` : ""}
                 ${v.glassDamage === "Evet" ? `<span class="text-xs bg-cyan-100 text-cyan-800 font-semibold px-2 py-1 rounded-full">Cam Hasarı</span>` : ""}
@@ -436,8 +552,11 @@
                 onchange="updateField('${v.id}','phone',this.value)"
                 class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white w-40" />
               ${waUrl
-                ? `<a href="${waUrl}" target="_blank" rel="noopener" class="text-xs px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">WhatsApp</a>`
+                ? `<button type="button" onclick="markNotified('${v.id}', true)" class="text-xs px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">WhatsApp & Haber Ver</button>`
                 : `<span class="text-xs text-slate-400">WhatsApp için no gir</span>`}
+              <button type="button" onclick="markNotified('${v.id}', false)" class="text-xs px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold">
+                Haber Verildi (2g Sıfırla)
+              </button>
             </div>
 
             ${v.note ? `<p class="text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 mb-3">${v.note}</p>` : ""}
