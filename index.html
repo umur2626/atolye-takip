@@ -261,7 +261,7 @@
     function normalizePhone(raw) {
       const digits = (raw || "").replace(/\D/g, "");
       if (!digits) return "";
-      if (digits.startsWith("90") && digits.length >= 12) return digits;
+      if (digits.startsWith("90") && digits.length >= 12) return digits.slice(0, 12);
       if (digits.startsWith("0") && digits.length === 11) return "9" + digits;
       if (digits.length === 10 && digits.startsWith("5")) return "90" + digits;
       return digits;
@@ -272,8 +272,8 @@
       if (!phone) return "";
 
       const lines = [
-        "[Atölye Takip Sistemi · Bilgilendirme]",
-        `Merhaba, *${v.plate}* plakalı aracınızla ilgili güncel servis bilgisi aşağıdadır:`,
+        "[Atölye Takip Sistemi · Otomatik Bilgilendirme]",
+        `Merhaba, *${v.plate}* plakalı aracınızın güncel servis durumu aşağıdadır:`,
         `• Durum: *${v.status}*`,
         `• Tahmini Teslim: *${v.deliveryDate || "Belirlenmedi"}*`
       ];
@@ -285,7 +285,7 @@
 
       lines.push("Detaylı bilgi için bu mesaj üzerinden dönüş yapabilirsiniz.");
 
-      return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
+      return `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(lines.join("\n"))}`;
     }
 
     function getNotifyState(v) {
@@ -301,7 +301,28 @@
       return { due: false, label: `Haber verildi (${remDays}g sonra)` };
     }
 
-    window.markNotified = async (id, openWa = false) => {
+    window.sendWhatsAppDraft = (id) => {
+      const v = vehicles.find((x) => x.id === id);
+      if (!v) return;
+      const url = buildWhatsAppUrl(v);
+      if (!url) {
+        alert("Önce geçerli bir telefon numarası gir (örn: 0532 000 00 00).");
+        return;
+      }
+
+      // Kullanıcı etkileşimi sırasında anında aç (iOS Safari pop-up engelini aşmak için)
+      const popup = window.open(url, "_blank", "noopener,noreferrer");
+      if (!popup) {
+        window.location.href = url;
+      }
+
+      v.lastNotifiedAt = Date.now();
+      v.updatedBy = currentUser;
+      v.updatedAt = Date.now();
+      saveVehicles().then(() => render());
+    };
+
+    window.markNotified = async (id) => {
       const idx = vehicles.findIndex((x) => x.id === id);
       if (idx === -1) return;
       const v = vehicles[idx];
@@ -310,10 +331,6 @@
       v.updatedAt = Date.now();
       await saveVehicles();
       render();
-      if (openWa) {
-        const url = buildWhatsAppUrl(v);
-        if (url) window.open(url, "_blank", "noopener");
-      }
     };
 
     function getAllowedStatuses(mobileRepair, glassDamage, partsWaiting) {
@@ -525,7 +542,7 @@
         const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
         const diffLabel =
           diff < 0 ? `${Math.abs(diff)} gün gecikti!` : diff === 0 ? "Teslim BUGÜN!" : `${diff} gün kaldı`;
-        const waUrl = buildWhatsAppUrl(v);
+        const hasPhone = Boolean(normalizePhone(v.phone));
         const legacyModel = v.model ? `<span class="text-xs text-slate-500 ml-2">${v.model}</span>` : "";
 
         return `
@@ -551,10 +568,11 @@
               <input type="tel" value="${v.phone || ""}" placeholder="Telefon no"
                 onchange="updateField('${v.id}','phone',this.value)"
                 class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white w-40" />
-              ${waUrl
-                ? `<button type="button" onclick="markNotified('${v.id}', true)" class="text-xs px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">WhatsApp & Haber Ver</button>`
-                : `<span class="text-xs text-slate-400">WhatsApp için no gir</span>`}
-              <button type="button" onclick="markNotified('${v.id}', false)" class="text-xs px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold">
+              <button type="button" onclick="sendWhatsAppDraft('${v.id}')"
+                class="text-xs px-3 py-1 rounded-lg ${hasPhone ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-slate-200 text-slate-500"} font-semibold">
+                WhatsApp Taslak Gönder
+              </button>
+              <button type="button" onclick="markNotified('${v.id}')" class="text-xs px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold">
                 Haber Verildi (2g Sıfırla)
               </button>
             </div>
