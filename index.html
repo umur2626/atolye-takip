@@ -115,9 +115,10 @@
     </header>
 
     <!-- ADMİN 2 GÜN HABER VERİLMEDİ BANDI -->
-    <div id="adminNotifyBanner" class="hidden mb-4 rounded-2xl bg-rose-500/12 border border-rose-500/35 px-4 py-3 flex items-center justify-between gap-3">
-      <div class="text-xs text-rose-200">
-        <strong class="font-semibold text-white">Admin uyarısı:</strong> <span id="adminNotifyBannerText"></span>
+    <div id="adminNotifyBanner" class="hidden mb-4 rounded-2xl bg-rose-500/12 border border-rose-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-xs text-rose-200 space-y-0.5">
+        <div><strong class="font-semibold text-white">2 Gün Haber Hatırlatıcısı:</strong> <span id="adminNotifyBannerText"></span></div>
+        <div id="adminNotifyBannerMeta" class="text-[11px] text-rose-300/90"></div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <button id="bannerOpenAlertsBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white text-[#0b0d12] text-xs font-semibold">İncele</button>
@@ -350,6 +351,7 @@
     const canHandoverJob = (v) => Boolean(v && !v.archived && v.assignedTo && (isAdmin() || isPartsAdvisor() || v.assignedTo === currentUser));
     const canModifyJob = (v) => Boolean(v && (isAdmin() || (isUsta() && v.assignedTo === currentUser)));
     const displayName = (u) => ACCOUNTS[normUser(u)]?.name || u || "-";
+    const fmtDateTime = (ts) => ts ? new Date(Number(ts)).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "Kayıt yok";
 
     function loadLocalVehicles() {
       try {
@@ -444,19 +446,42 @@
     }
 
     // --- WHATSAPP & 2 GÜN HABER UYARISI ---
+    function getMissingPartsSummary(v) {
+      ensureVehicleShape(v);
+      const pendingItems = v.expertise.parts.filter((p) => !p.done);
+      const names = pendingItems.slice(0, 4).map((p) => `${p.code ? p.code + " " : ""}${p.text}`).join(", ");
+      const extra = pendingItems.length > 4 ? ` (+${pendingItems.length - 4})` : "";
+      if (v.mobileRepair === "Var") {
+        const detail = names ? ` (${names}${extra})` : (v.partsLogisticsNote ? ` (${v.partsLogisticsNote})` : "");
+        return `Mobil onarım kapsamında sigorta şirketinin onarım firmasından parça bekleniyor${detail}.`;
+      }
+      if (v.partsWaiting === "Evet" || pendingItems.length > 0) {
+        const detail = names ? ` (${names}${extra})` : (v.partsLogisticsNote ? ` (${v.partsLogisticsNote})` : "");
+        return `Yedek parça bekleniyor${detail}.`;
+      }
+      return null;
+    }
+
     function buildWhatsAppUrl(v) {
       const digits = String(v.phone || "").replace(/\D/g, "");
       if (!digits) return null;
       const intl = digits.startsWith("90") ? digits : `90${digits.replace(/^0+/, "")}`;
-      const msg = encodeURIComponent(`${v.plate} plakalı aracınızın güncel durumu: ${v.status}. Tahmini teslim: ${v.deliveryDate || "-"}.`);
-      return `https://wa.me/${intl}?text=${msg}`;
+      const partLine = getMissingPartsSummary(v);
+      const lines = [
+        `Merhaba, ${v.plate} plakalı aracınızın güncel durumu: ${v.status}.`,
+        partLine ? `Parça bilgisi: ${partLine}` : "Şu an bekleyen ek parça görünmüyor.",
+        `Tahmini teslim tarihi: ${v.deliveryDate || "Belirlenmedi"}.`,
+        v.note ? `Not: ${v.note}` : null,
+        "Detaylı bilgi için dönüş yapabilirsiniz."
+      ].filter(Boolean);
+      return `https://wa.me/${intl}?text=${encodeURIComponent(lines.join("\n"))}`;
     }
 
     function getNotifyState(v) {
       const ref = Number(v.lastNotifiedAt || v.createdAt || 0);
       const elapsed = Math.max(0, Date.now() - ref);
       const days = Math.floor(elapsed / 86400000);
-      return { due: elapsed >= NOTIFY_INTERVAL_MS, days };
+      return { due: elapsed >= NOTIFY_INTERVAL_MS, days, lastAt: ref };
     }
     function daysUntil(d) {
       if (!d) return 999;
@@ -487,8 +512,9 @@
       if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, "1");
       try {
+        const oldest = Math.min(...unnotified.map((v) => getNotifyState(v).lastAt || Date.now()));
         new Notification("Atölye · 2 Gün Haber Uyarısı", {
-          body: `${unnotified.length} araç için haber bekleniyor: ${unnotified.slice(0, 3).map((v) => v.plate).join(", ")}`
+          body: `${unnotified.length} araçta haber bekleniyor (${unnotified.slice(0, 3).map((v) => v.plate).join(", ")}). Son haber: ${fmtDateTime(oldest)}`
         });
       } catch {}
     }
@@ -731,11 +757,14 @@
       document.getElementById("urgentOverlayList").innerHTML = list.length ? list.map((v) => {
         const ns = getNotifyState(v);
         const wa = buildWhatsAppUrl(v);
+        const partLine = getMissingPartsSummary(v);
         return `
           <div class="rounded-2xl p-3.5 bg-rose-500/10 border border-rose-500/25 flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div class="space-y-0.5">
               <div class="text-sm font-semibold text-white">${v.plate} <span class="text-xs font-normal text-rose-300">· ${v.status}</span></div>
               <div class="text-xs text-[#8b93a5]">${displayName(v.assignedTo)} · Teslim ${v.deliveryDate || "-"}${admin && ns.due ? ` · ${ns.days}g haber verilmedi` : ""}</div>
+              <div class="text-[11px] text-slate-300">Son haber: ${fmtDateTime(ns.lastAt)}${v.lastNotifiedBy ? ` (${displayName(v.lastNotifiedBy)})` : ""}</div>
+              ${partLine ? `<div class="text-[11px] text-amber-300">${partLine}</div>` : ""}
             </div>
             <div class="flex items-center gap-2 shrink-0">
               ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
@@ -1056,8 +1085,11 @@
           if (admin && unnotified.length && !adminBannerDismissed) {
             banner.classList.remove("hidden");
             const plates = unnotified.slice(0, 4).map((v) => v.plate).join(", ");
+            const oldest = Math.min(...unnotified.map((v) => getNotifyState(v).lastAt || Date.now()));
             document.getElementById("adminNotifyBannerText").textContent =
               `${unnotified.length} araçta 2 gündür haber verilmedi (${plates}${unnotified.length > 4 ? "…" : ""}) — müşteriye haber ver.`;
+            document.getElementById("adminNotifyBannerMeta").textContent =
+              `En son haber verilen zaman: ${fmtDateTime(oldest)}`;
           } else {
             banner.classList.add("hidden");
           }
@@ -1095,6 +1127,7 @@
           const doneLabor = v.expertise.labor.filter((l) => l.done).length;
           const ns = getNotifyState(v);
           const wa = buildWhatsAppUrl(v);
+          const partLine = getMissingPartsSummary(v);
 
           return `
             <article class="apple-card rounded-3xl overflow-hidden ${isVehicleUrgent(v) ? "urgent-ring" : ""}">
@@ -1114,10 +1147,12 @@
 
               ${open ? `
                 <div class="px-4 pb-4 pt-2 border-t border-white/8 space-y-3.5 text-xs">
+                  ${admin ? `<div class="text-[11px] text-[#8b93a5]">Son haber: <strong class="text-slate-200">${fmtDateTime(ns.lastAt)}</strong>${v.lastNotifiedBy ? ` · ${displayName(v.lastNotifiedBy)}` : ""}</div>` : ""}
+                  ${partLine ? `<div class="rounded-2xl bg-amber-500/8 border border-amber-500/20 px-3.5 py-2 text-amber-200">${partLine}</div>` : ""}
                   ${v.partsLogisticsNote ? `<div class="rounded-2xl bg-amber-500/8 border border-amber-500/20 px-3.5 py-2 text-amber-200">Parça notu: ${v.partsLogisticsNote}</div>` : ""}
 
                   <div class="flex flex-wrap gap-2">
-                    ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="px-3.5 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
+                    ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="px-3.5 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 font-medium inline-flex items-center gap-1.5"><span>WhatsApp</span></a>` : ""}
                     ${admin && ns.due ? `<button type="button" data-notified="${v.id}" class="px-3.5 py-1.5 rounded-full bg-amber-400 text-[#0b0d12] font-semibold">Haber Verildi</button>` : ""}
                     ${canHandover ? `<button type="button" data-handover="${v.id}" class="px-3.5 py-1.5 rounded-full bg-white/8 text-white">Bırak / Devret</button>` : ""}
                     ${canParts ? `<button type="button" data-open-bos="${v.id}" class="px-3.5 py-1.5 rounded-full bg-sky-500/15 text-sky-300">BOS'ta Aç</button>` : ""}
