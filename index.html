@@ -184,12 +184,18 @@
       <div class="apple-card rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <button type="button" data-view="list" class="nav-view-btn px-3 py-1.5 rounded-full text-xs font-medium bg-white/8 text-white">← Geri</button>
-          <h2 class="text-base font-semibold text-white">Verimlilik & Aşama Raporu</h2>
+          <div>
+            <h2 class="text-base font-semibold text-white">Verimlilik & Aşama Raporu</h2>
+            <p id="reportResetMeta" class="text-[11px] text-[#8b93a5]"></p>
+          </div>
         </div>
-        <div class="flex gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
           <button type="button" data-period="weekly" class="rep-btn text-xs px-3 py-1.5 rounded-full bg-white text-[#0b0d12] font-semibold">Haftalık</button>
           <button type="button" data-period="monthly" class="rep-btn text-xs px-3 py-1.5 rounded-full bg-white/8 text-slate-300">Aylık</button>
           <button type="button" data-period="all" class="rep-btn text-xs px-3 py-1.5 rounded-full bg-white/8 text-slate-300">Tümü</button>
+          <button id="resetPerformanceBtn" type="button" class="hidden text-xs px-3 py-1.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 font-medium">
+            Performansı Sıfırla
+          </button>
         </div>
       </div>
 
@@ -315,11 +321,13 @@
     const DELIVERY_ALERT_DAYS = 2;
     const NOTIFY_INTERVAL_MS = 2 * 24 * 60 * 60 * 1000;
     const STORAGE_KEY = "atolye_vehicles_v3";
+    const RESET_KEY = "atolye_report_reset_at";
     const USER_KEY = "atolye_user";
 
     const normUser = (u) => String(u || "").trim().toLocaleLowerCase("tr-TR");
 
     let vehicles = [];
+    let reportResetAt = Number(localStorage.getItem(RESET_KEY) || 0) || 0;
     let currentTab = "active";
     let currentView = "list";
     let reportPeriod = "weekly";
@@ -334,6 +342,7 @@
 
     const roleOf = () => ACCOUNTS[currentUser]?.role || "usta";
     const isAdmin = () => roleOf() === "admin";
+    const isUmur = () => currentUser === "umur";
     const isPartsAdvisor = () => roleOf() === "parts";
     const isUsta = () => roleOf() === "usta";
     const canManageParts = () => isAdmin() || isPartsAdvisor();
@@ -354,11 +363,17 @@
     function enqueueFirestoreSave() {
       if (!sharedDocRef) return;
       const snapshot = JSON.parse(JSON.stringify(vehicles));
+      const resetStamp = reportResetAt;
       const stamp = Date.now();
       lastLocalWriteAt = stamp;
       saveQueue = saveQueue.then(async () => {
         try {
-          await setDoc(sharedDocRef, { vehicles: snapshot, updatedAt: stamp, updatedBy: currentUser || "system" });
+          await setDoc(sharedDocRef, {
+            vehicles: snapshot,
+            reportResetAt: resetStamp,
+            updatedAt: stamp,
+            updatedBy: currentUser || "system"
+          });
         } catch (err) {
           console.error("Firestore save error:", err);
           const el = document.getElementById("syncStatus");
@@ -368,7 +383,10 @@
     }
 
     function persistVehicles(immediate = false) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles)); } catch {}
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles));
+        localStorage.setItem(RESET_KEY, String(reportResetAt || 0));
+      } catch {}
       if (saveTimer) clearTimeout(saveTimer);
       if (immediate) enqueueFirestoreSave();
       else saveTimer = setTimeout(enqueueFirestoreSave, 180);
@@ -386,9 +404,16 @@
         if (!Array.isArray(data.vehicles)) return;
         if (data.updatedBy === currentUser && (Date.now() - (data.updatedAt || 0)) < 1200 && (Date.now() - lastLocalWriteAt) < 1200) return;
         vehicles = data.vehicles;
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles)); } catch {}
+        reportResetAt = Number(data.reportResetAt || 0) || 0;
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles));
+          localStorage.setItem(RESET_KEY, String(reportResetAt));
+        } catch {}
         const activeTag = document.activeElement?.tagName;
-        if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") render();
+        if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
+          if (currentView === "report") renderReports();
+          render();
+        }
       }, () => {
         const el = document.getElementById("syncStatus");
         if (el) { el.textContent = "Yerel"; el.className = "text-[11px] text-rose-400"; }
@@ -418,7 +443,15 @@
       v.auditLogs = v.auditLogs.slice(0, 30);
     }
 
-    // --- 2 GÜN HABER VERİLMEYEN UYARISI ---
+    // --- WHATSAPP & 2 GÜN HABER UYARISI ---
+    function buildWhatsAppUrl(v) {
+      const digits = String(v.phone || "").replace(/\D/g, "");
+      if (!digits) return null;
+      const intl = digits.startsWith("90") ? digits : `90${digits.replace(/^0+/, "")}`;
+      const msg = encodeURIComponent(`${v.plate} plakalı aracınızın güncel durumu: ${v.status}. Tahmini teslim: ${v.deliveryDate || "-"}.`);
+      return `https://wa.me/${intl}?text=${msg}`;
+    }
+
     function getNotifyState(v) {
       const ref = Number(v.lastNotifiedAt || v.createdAt || 0);
       const elapsed = Math.max(0, Date.now() - ref);
@@ -441,6 +474,23 @@
     }
     function isReadyForRepair(v) {
       return !v.archived && v.partsWaiting !== "Evet" && v.mechanicalDamage !== "Evet" && v.glassDamage !== "Evet" && v.status !== "Teslimat";
+    }
+
+    function maybeNotifyAdminBrowser(unnotified) {
+      if (!isAdmin() || !unnotified.length || !("Notification" in window)) return;
+      if (Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+        return;
+      }
+      if (Notification.permission !== "granted") return;
+      const key = `atolye_wa_notify_${new Date().toISOString().slice(0, 10)}`;
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+      try {
+        new Notification("Atölye · 2 Gün Haber Uyarısı", {
+          body: `${unnotified.length} araç için haber bekleniyor: ${unnotified.slice(0, 3).map((v) => v.plate).join(", ")}`
+        });
+      } catch {}
     }
 
     function markAdminNotified(id) {
@@ -491,6 +541,7 @@
       document.getElementById("menuReportBtn")?.classList.toggle("hidden", !admin);
       document.getElementById("menuBosBtn")?.classList.toggle("hidden", usta);
       document.getElementById("adminBackupSection")?.classList.toggle("hidden", !admin);
+      document.getElementById("resetPerformanceBtn")?.classList.toggle("hidden", !isUmur());
       ["tabActive", "tabParts", "tabReadyRepair", "tabMech", "tabGlass", "tabUrgent", "tabArchived"].forEach((id) =>
         document.getElementById(id)?.classList.toggle("hidden", usta)
       );
@@ -679,13 +730,15 @@
       const list = vehicles.filter((v) => !v.archived && isVehicleUrgent(v));
       document.getElementById("urgentOverlayList").innerHTML = list.length ? list.map((v) => {
         const ns = getNotifyState(v);
+        const wa = buildWhatsAppUrl(v);
         return `
-          <div class="rounded-2xl p-3.5 bg-rose-500/10 border border-rose-500/25 flex items-center justify-between gap-3">
+          <div class="rounded-2xl p-3.5 bg-rose-500/10 border border-rose-500/25 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div class="text-sm font-semibold text-white">${v.plate} <span class="text-xs font-normal text-rose-300">· ${v.status}</span></div>
               <div class="text-xs text-[#8b93a5]">${displayName(v.assignedTo)} · Teslim ${v.deliveryDate || "-"}${admin && ns.due ? ` · ${ns.days}g haber verilmedi` : ""}</div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
+              ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
               ${admin && ns.due ? `<button type="button" data-notified="${v.id}" class="text-xs px-3 py-1.5 rounded-xl bg-amber-400 text-[#0b0d12] font-semibold">Haber Verildi</button>` : ""}
               ${!v.assignedTo && canTakeJobs() ? `<button type="button" data-take="${v.id}" class="text-xs px-3 py-1.5 rounded-xl bg-white text-[#0b0d12] font-semibold">Üstlen</button>` : ""}
             </div>
@@ -702,7 +755,7 @@
       document.getElementById("adminNotifyBanner").classList.add("hidden");
     });
 
-    // --- RAPOR ---
+    // --- RAPOR & SADECE UMUR SIFIRLAMA ---
     function getShiftWindowForDate(dateObj) {
       const day = dateObj.getDay(); if (day === 0) return null;
       const y = dateObj.getFullYear(), m = dateObj.getMonth(), d = dateObj.getDate();
@@ -728,10 +781,22 @@
     }
     function getPeriodRange(period) {
       const now = Date.now();
-      if (period === "all") return { start: 0, end: now };
-      return { start: now - (period === "weekly" ? 7 : 30) * 86400000, end: now };
+      const baseStart = period === "all" ? 0 : now - (period === "weekly" ? 7 : 30) * 86400000;
+      return { start: Math.max(baseStart, reportResetAt || 0), end: now };
     }
     function fmtDuration(ms) { const mins = Math.round(ms / 60000); return `${Math.floor(mins / 60)}sa ${mins % 60}dk`; }
+
+    document.getElementById("resetPerformanceBtn")?.addEventListener("click", () => {
+      if (!isUmur()) return alert("Performans raporunu yalnızca Umur sıfırlayabilir.");
+      if (!confirm("Usta performans raporu sıfırlansın mı? Araç kayıtları silinmez.")) return;
+      reportResetAt = Date.now();
+      vehicles.forEach((v) => {
+        ensureVehicleShape(v);
+        pushAudit(v, "Usta performans raporu sıfırlandı");
+      });
+      persistVehicles(true);
+      renderReports();
+    });
 
     document.querySelectorAll(".rep-btn").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -744,6 +809,14 @@
     );
 
     function renderReports() {
+      const resetMeta = document.getElementById("reportResetMeta");
+      if (resetMeta) {
+        resetMeta.textContent = reportResetAt
+          ? `Son sıfırlama: ${new Date(reportResetAt).toLocaleString("tr-TR")}`
+          : "Sıfırlama kaydı yok";
+      }
+      document.getElementById("resetPerformanceBtn")?.classList.toggle("hidden", !isUmur());
+
       const { start, end } = getPeriodRange(reportPeriod), netShiftMs = calcNetWorkMs(start, end);
       document.getElementById("mechanicReportBody").innerHTML = MECHANICS.map((m) => {
         let workMs = 0; const plates = new Set();
@@ -770,7 +843,7 @@
     document.getElementById("exportJsonBtn").addEventListener("click", () => {
       if (!isAdmin()) return;
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(vehicles, null, 2)], { type: "application/json" }));
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ vehicles, reportResetAt }, null, 2)], { type: "application/json" }));
       a.download = `atolye-yedek-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
     });
@@ -779,8 +852,13 @@
       const f = e.target.files?.[0]; if (!f) return;
       const r = new FileReader();
       r.onload = (ev) => {
-        try { const d = JSON.parse(ev.target.result); if (!Array.isArray(d)) throw 0; vehicles = d; persistVehicles(true); render(); }
-        catch { alert("Geçersiz JSON."); }
+        try {
+          const d = JSON.parse(ev.target.result);
+          if (Array.isArray(d)) vehicles = d;
+          else if (d && Array.isArray(d.vehicles)) { vehicles = d.vehicles; reportResetAt = Number(d.reportResetAt || 0) || 0; }
+          else throw 0;
+          persistVehicles(true); render();
+        } catch { alert("Geçersiz JSON."); }
       };
       r.readAsText(f);
     });
@@ -971,6 +1049,8 @@
         const urgent = activeList.filter((v) => isVehicleUrgent(v));
         const unnotified = admin ? getAdminUnnotifiedVehicles() : [];
 
+        maybeNotifyAdminBrowser(unnotified);
+
         const banner = document.getElementById("adminNotifyBanner");
         if (banner) {
           if (admin && unnotified.length && !adminBannerDismissed) {
@@ -999,7 +1079,7 @@
 
         if (currentView === "bos") { renderBosWorkspace(); return; }
         if (currentView === "parts") { renderPartsPage(); return; }
-        if (currentView === "report") return;
+        if (currentView === "report") { renderReports(); return; }
 
         const map = { myJobs, idle, busy, active: activeList, parts: activeList.filter((v) => v.partsWaiting === "Evet"), readyRepair: activeList.filter(isReadyForRepair), mech: activeList.filter((v) => v.mechanicalDamage === "Evet"), glass: activeList.filter((v) => v.glassDamage === "Evet"), urgent, archived: vehicles.filter((v) => v.archived) };
         const list = map[currentTab] || (usta ? myJobs : activeList);
@@ -1014,6 +1094,7 @@
           const arrivedCount = v.expertise.parts.filter((p) => p.done).length;
           const doneLabor = v.expertise.labor.filter((l) => l.done).length;
           const ns = getNotifyState(v);
+          const wa = buildWhatsAppUrl(v);
 
           return `
             <article class="apple-card rounded-3xl overflow-hidden ${isVehicleUrgent(v) ? "urgent-ring" : ""}">
@@ -1036,6 +1117,7 @@
                   ${v.partsLogisticsNote ? `<div class="rounded-2xl bg-amber-500/8 border border-amber-500/20 px-3.5 py-2 text-amber-200">Parça notu: ${v.partsLogisticsNote}</div>` : ""}
 
                   <div class="flex flex-wrap gap-2">
+                    ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="px-3.5 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
                     ${admin && ns.due ? `<button type="button" data-notified="${v.id}" class="px-3.5 py-1.5 rounded-full bg-amber-400 text-[#0b0d12] font-semibold">Haber Verildi</button>` : ""}
                     ${canHandover ? `<button type="button" data-handover="${v.id}" class="px-3.5 py-1.5 rounded-full bg-white/8 text-white">Bırak / Devret</button>` : ""}
                     ${canParts ? `<button type="button" data-open-bos="${v.id}" class="px-3.5 py-1.5 rounded-full bg-sky-500/15 text-sky-300">BOS'ta Aç</button>` : ""}
