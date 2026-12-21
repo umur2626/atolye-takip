@@ -66,7 +66,7 @@
     </div>
   </div>
 
-  <!-- YANDAN MENÜ (SADECE YÖNETİCİ YEDEK/RAPOR, USTADA ÇIKIŞ + PANEL) -->
+  <!-- YANDAN MENÜ -->
   <div id="drawerBackdrop" onclick="closeDrawer()" class="hidden fixed inset-0 z-40 bg-black/70"></div>
   <aside id="sideDrawer" class="hidden fixed top-0 left-0 bottom-0 z-50 w-72 bg-slate-950 border-r border-slate-800 shadow-2xl p-5 flex flex-col justify-between overflow-y-auto">
     <div class="space-y-4">
@@ -130,7 +130,7 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <button id="topUrgentBtn" onclick="openUrgentOverlay()"
           class="text-xs sm:text-sm bg-rose-600 hover:bg-rose-500 text-white px-3 py-2 rounded-xl font-semibold shadow-lg shadow-rose-950/50">
           Kırmızı Uyarılar (<span id="topUrgentCount">0</span>)
@@ -150,14 +150,28 @@
     <!-- USTA ODAK DURUM BANNERI -->
     <div id="mechanicFocusBanner" class="hidden mb-3 rounded-xl px-3.5 py-2.5 text-xs bg-sky-500/10 border border-sky-500/30 text-sky-200 flex flex-wrap items-center justify-between gap-2">
       <span id="mechanicFocusText"></span>
-      <button onclick="openUrgentOverlay()" class="underline font-semibold text-rose-300 hover:text-rose-200">
-        Tüm Kırmızı Uyarıları Gör
-      </button>
+      <div class="flex items-center gap-3">
+        <button onclick="switchTab('myJobs')" class="underline font-semibold text-sky-300 hover:text-sky-200">
+          İşlerim
+        </button>
+        <button onclick="openUrgentOverlay()" class="underline font-semibold text-rose-300 hover:text-rose-200">
+          Tüm Kırmızı Uyarılar
+        </button>
+      </div>
     </div>
 
     <!-- LİSTE GÖRÜNÜMÜ -->
     <div id="listView">
       <div id="filterBar" class="flex gap-1.5 overflow-x-auto pb-2 mb-3">
+        <button id="tabMyJobs" onclick="switchTab('myJobs')" class="hidden shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-sky-300 border border-sky-500/30">
+          İşlerim (<span id="myJobsCount">0</span>)
+        </button>
+        <button id="tabIdle" onclick="switchTab('idle')" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-teal-300 border border-teal-500/30">
+          Boştaki İşler (<span id="idleCount">0</span>)
+        </button>
+        <button id="tabBusy" onclick="switchTab('busy')" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-indigo-300 border border-indigo-500/30">
+          Dolu İşler (<span id="busyCount">0</span>)
+        </button>
         <button id="tabActive" onclick="switchTab('active')" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 text-white">
           Tümü (<span id="activeCount">0</span>)
         </button>
@@ -250,7 +264,7 @@
     </div>
   </div>
 
-  <!-- KIRMIZI UYARI OVERLAY (USTA İŞ ÜSTLENMİŞKEN BİLE TÜM UYARILARI GÖRÜR) -->
+  <!-- KIRMIZI UYARI OVERLAY -->
   <div id="urgentOverlay" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
     <div class="glass-card w-full max-w-2xl rounded-2xl p-5 max-h-[88vh] overflow-y-auto border-rose-500/40">
       <div class="flex items-center justify-between mb-3">
@@ -391,6 +405,7 @@
 
     const isAdmin = () => ACCOUNTS[currentUser]?.role === "admin";
     const displayName = (u) => ACCOUNTS[u]?.name || u || "-";
+    const canModifyJob = (v) => isAdmin() || (!!v && v.assignedTo === currentUser);
 
     try {
       const app = initializeApp(firebaseConfig);
@@ -513,7 +528,7 @@
                 </div>
                 <div class="flex items-center gap-2">
                   <span class="urgent-badge text-xs font-bold px-2.5 py-1 rounded-full">${diff <= DELIVERY_ALERT_DAYS ? (diff < 0 ? Math.abs(diff) + "g gecikti" : diff === 0 ? "BUGÜN" : diff + "g kaldı") : notify.label}</span>
-                  ${!v.assignedTo || isAdmin() ? `<button onclick="closeUrgentOverlay(); takeJob('${v.id}')" class="text-xs bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 rounded-lg font-semibold">İşi Üstlen</button>` : ""}
+                  ${!v.assignedTo ? `<button onclick="closeUrgentOverlay(); takeJob('${v.id}')" class="text-xs bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 rounded-lg font-semibold">İşi Üstlen</button>` : ""}
                 </div>
               </div>
             `;
@@ -538,7 +553,14 @@
       document.getElementById("topReportBtn").classList.toggle("hidden", !admin);
       document.getElementById("menuReportBtn").classList.toggle("hidden", !admin);
       document.getElementById("adminBackupSection").classList.toggle("hidden", !admin);
-      document.getElementById("filterBar").classList.toggle("hidden", !admin);
+      document.getElementById("tabMyJobs").classList.toggle("hidden", admin);
+      document.getElementById("tabActive").classList.toggle("hidden", !admin);
+      document.getElementById("tabParts").classList.toggle("hidden", !admin);
+      document.getElementById("tabReadyRepair").classList.toggle("hidden", !admin);
+      document.getElementById("tabMech").classList.toggle("hidden", !admin);
+      document.getElementById("tabGlass").classList.toggle("hidden", !admin);
+      document.getElementById("tabUrgent").classList.toggle("hidden", !admin);
+      document.getElementById("tabArchived").classList.toggle("hidden", !admin);
       document.getElementById("currentRoleLabel").textContent = admin ? "Yönetici" : "Usta";
       document.getElementById("drawerUserMeta").textContent = `${displayName(currentUser)} · ${admin ? "Tam Yetki" : "Kısıtlı Usta"}`;
     }
@@ -547,8 +569,9 @@
       document.getElementById("loginScreen").classList.add("hidden");
       document.getElementById("appScreen").classList.remove("hidden");
       document.getElementById("currentUserLabel").textContent = displayName(currentUser);
+      currentTab = isAdmin() ? "active" : "myJobs";
       applyRoleUI();
-      render();
+      switchTab(currentTab);
     }
 
     if (currentUser && ACCOUNTS[currentUser]) showApp();
@@ -708,24 +731,28 @@
     // --- İŞ ÜSTLENME & DEVRETME ---
     window.takeJob = async (id) => {
       const v = vehicles.find((x) => x.id === id);
-      if (!v) return;
+      if (!v || v.archived) return;
       ensureStageHistory(v);
-      const now = Date.now();
       if (v.assignedTo && v.assignedTo !== currentUser && !isAdmin()) {
-        return alert(`Bu iş şu an ${displayName(v.assignedTo)} ustada.`);
+        return alert(`Bu iş şu an ${displayName(v.assignedTo)} ustada. Müdahale edemezsin.`);
       }
+      const now = Date.now();
       v.assignedTo = currentUser;
       v.assignedAt = now;
       v.updatedBy = currentUser;
       v.updatedAt = now;
       pushAudit(v, "İşi üstlendi");
       await saveVehicles();
-      render();
+      if (!isAdmin()) switchTab("myJobs");
+      else render();
     };
 
     window.openHandoverModal = (id) => {
       const v = vehicles.find((x) => x.id === id);
       if (!v) return;
+      if (!canModifyJob(v)) {
+        return alert(`Bu işi sadece üstlenen usta (${displayName(v.assignedTo)}) veya yönetici bırakabilir.`);
+      }
       pendingHandoverId = id;
       document.getElementById("handoverVehicleLabel").textContent = `${v.plate} · Mevcut usta: ${displayName(v.assignedTo || currentUser)}`;
       document.getElementById("handoverNoteInput").value = "";
@@ -740,7 +767,7 @@
       const noteText = document.getElementById("handoverNoteInput").value.trim();
       if (!noteText) return alert("İşi bırakırken neler yaptığını yazmalısın.");
       const v = vehicles.find((x) => x.id === pendingHandoverId);
-      if (!v) return;
+      if (!v || !canModifyJob(v)) return;
       ensureStageHistory(v);
       const now = Date.now();
       const owner = v.assignedTo || currentUser;
@@ -769,6 +796,9 @@
       if (!text) return;
       const v = vehicles.find((x) => x.id === id);
       if (!v) return;
+      if (!canModifyJob(v)) {
+        return alert(`Bu araç şu an ${displayName(v.assignedTo)} ustada; sadece işi üstlenen not ekleyebilir.`);
+      }
       ensureStageHistory(v);
       const now = Date.now();
       v.notes.unshift({ by: currentUser, at: now, text });
@@ -779,7 +809,7 @@
       render();
     };
 
-    // --- ALAN GÜNCELLEME ---
+    // --- ALAN GÜNCELLEME (SAHİPLİK KİLİTLİ) ---
     window.updateField = async (id, field, value) => {
       const v = vehicles.find((x) => x.id === id);
       if (!v) return;
@@ -787,7 +817,15 @@
 
       const adminFields = ["phone", "mechanicalDamage", "glassDamage", "deliveryDate", "note"];
       if (!isAdmin() && adminFields.includes(field)) {
-        return alert("Bu alana sadece yönetici müdahale edebilir.");
+        alert("Bu alana sadece yönetici müdahale edebilir.");
+        render();
+        return;
+      }
+
+      if (!canModifyJob(v)) {
+        alert(`Bu işi ${displayName(v.assignedTo)} üstlendi; başka kimse müdahale edemez.`);
+        render();
+        return;
       }
 
       const prevStatus = v.status;
@@ -893,8 +931,14 @@
     }
 
     window.switchTab = (tab) => {
+      if (!isAdmin() && !["myJobs", "idle", "busy"].includes(tab)) {
+        tab = "myJobs";
+      }
       currentTab = tab;
       const map = {
+        myJobs:      ["tabMyJobs",      "bg-sky-600 text-white",      "bg-slate-900 text-sky-300 border border-sky-500/30"],
+        idle:        ["tabIdle",        "bg-teal-600 text-white",     "bg-slate-900 text-teal-300 border border-teal-500/30"],
+        busy:        ["tabBusy",        "bg-indigo-600 text-white",   "bg-slate-900 text-indigo-300 border border-indigo-500/30"],
         active:      ["tabActive",      "bg-sky-600 text-white",      "bg-slate-900 text-sky-300 border border-sky-500/30"],
         parts:       ["tabParts",       "bg-amber-600 text-white",    "bg-slate-900 text-amber-300 border border-amber-500/30"],
         readyRepair: ["tabReadyRepair", "bg-emerald-600 text-white",  "bg-slate-900 text-emerald-300 border border-emerald-500/30"],
@@ -904,7 +948,8 @@
         archived:    ["tabArchived",    "bg-slate-700 text-white",    "bg-slate-900 text-slate-300 border border-slate-700"]
       };
       for (const [k, [id, actCls, idleCls]] of Object.entries(map)) {
-        document.getElementById(id).className = `shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold ${k === tab ? actCls : idleCls}`;
+        const el = document.getElementById(id);
+        if (el) el.className = `shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold ${k === tab ? actCls : idleCls}`;
       }
       render();
     };
@@ -1007,6 +1052,9 @@
     function render() {
       const admin = isAdmin();
       const activeList = vehicles.filter((v) => !v.archived);
+      const myJobsList = activeList.filter((v) => v.assignedTo === currentUser);
+      const idleList = activeList.filter((v) => !v.assignedTo);
+      const busyList = activeList.filter((v) => !!v.assignedTo);
       const partsList = activeList.filter((v) => v.partsWaiting === "Evet");
       const readyList = activeList.filter((v) => isReadyForRepair(v));
       const mechList = activeList.filter((v) => v.mechanicalDamage === "Evet");
@@ -1014,6 +1062,9 @@
       const urgentList = activeList.filter((v) => isVehicleUrgent(v));
       const archivedList = vehicles.filter((v) => v.archived);
 
+      document.getElementById("myJobsCount").textContent = myJobsList.length;
+      document.getElementById("idleCount").textContent = idleList.length;
+      document.getElementById("busyCount").textContent = busyList.length;
       document.getElementById("activeCount").textContent = activeList.length;
       document.getElementById("partsCount").textContent = partsList.length;
       document.getElementById("readyRepairCount").textContent = readyList.length;
@@ -1031,28 +1082,32 @@
         summary.classList.add("hidden");
       }
 
-      // Usta odak modu: işi üstlendiyse sadece kendi işlerini görür
-      const myAssigned = activeList.filter((v) => v.assignedTo === currentUser);
       const banner = document.getElementById("mechanicFocusBanner");
-      let list;
-
-      if (!admin && myAssigned.length > 0) {
-        list = myAssigned;
+      if (!admin && myJobsList.length > 0) {
         banner.classList.remove("hidden");
         document.getElementById("mechanicFocusText").textContent =
-          `Odak Modu Aktif: Üstlendiğin ${myAssigned.length} iş gösteriliyor. Diğer kritik işler için sağ üstteki "Kırmızı Uyarılar" butonuna bas.`;
+          `Üstlendiğin ${myJobsList.length} iş aktif. Boştaki/dolu iş sekmelerini kullanabilir veya kırmızı uyarıları tek tıkla görebilirsin.`;
       } else {
         banner.classList.add("hidden");
-        const tabMap = {
-          active: activeList, parts: partsList, readyRepair: readyList,
-          mech: mechList, glass: glassList, urgent: urgentList, archived: archivedList
-        };
-        list = tabMap[currentTab] || activeList;
       }
+
+      const tabMap = {
+        myJobs: myJobsList,
+        idle: idleList,
+        busy: busyList,
+        active: activeList,
+        parts: partsList,
+        readyRepair: readyList,
+        mech: mechList,
+        glass: glassList,
+        urgent: urgentList,
+        archived: archivedList
+      };
+      const list = tabMap[currentTab] || (admin ? activeList : myJobsList);
 
       const container = document.getElementById("vehicleList");
       if (list.length === 0) {
-        container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-400">Bu filtrede araç yok.</div>`;
+        container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-400">Bu sekmede araç yok.</div>`;
         return;
       }
 
@@ -1064,8 +1119,9 @@
         const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
         const diffLabel = diff < 0 ? `${Math.abs(diff)}g gecikti!` : diff === 0 ? "BUGÜN!" : `${diff}g kaldı`;
         const ownerLabel = v.assignedTo ? `Üstlenen: ${displayName(v.assignedTo)}` : "Boşta";
-        const canTake = !v.archived && (!v.assignedTo || admin);
-        const canRelease = !v.archived && (v.assignedTo === currentUser || admin);
+        const canModify = canModifyJob(v);
+        const canTake = !v.archived && !v.assignedTo;
+        const canRelease = !v.archived && canModify && !!v.assignedTo;
 
         const logsHtml = v.workLogs.slice(0, 3).map((l) =>
           `<div class="text-[11px] text-slate-300">• <b>${displayName(l.mechanic)}</b> (${fmtDuration(l.durationMs || 0)}): ${l.note}</div>`
@@ -1084,7 +1140,8 @@
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-base font-bold text-white">${v.plate}</span>
                   <span class="text-xs px-2 py-0.5 rounded-full text-white font-semibold ${STAGE_COLORS[v.status] || "bg-slate-600"}">${v.status}</span>
-                  <span class="text-xs px-2 py-0.5 rounded-full ${v.assignedTo ? "bg-sky-500/20 text-sky-300 border border-sky-500/30" : "bg-slate-800 text-slate-400"} font-semibold">${ownerLabel}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full ${v.assignedTo ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30" : "bg-teal-500/20 text-teal-300 border border-teal-500/30"} font-semibold">${ownerLabel}</span>
+                  ${!canModify && v.assignedTo ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Kilitli (Salt Okunur)</span>` : ""}
                 </div>
                 <div class="text-xs text-slate-400 mt-0.5">
                   Teslim: <b class="text-slate-200">${v.deliveryDate || "-"}</b> · Son: ${displayName(v.updatedBy)}
@@ -1113,20 +1170,20 @@
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
               <label class="flex flex-col">
                 <span class="text-slate-400 mb-0.5">Durum</span>
-                <select onchange="updateField('${v.id}','status',this.value)" class="rounded-lg bg-slate-900 border border-slate-700 text-white px-2 py-1.5 font-semibold">
+                <select ${canModify ? "" : "disabled"} onchange="updateField('${v.id}','status',this.value)" class="rounded-lg bg-slate-900 border border-slate-700 text-white px-2 py-1.5 font-semibold disabled:opacity-50">
                   ${allowed.map((s) => `<option value="${s}" ${v.status === s ? "selected" : ""}>${s}</option>`).join("")}
                 </select>
               </label>
               <label class="flex flex-col">
                 <span class="text-slate-400 mb-0.5">Yedek Parça</span>
-                <select onchange="updateField('${v.id}','partsWaiting',this.value)" class="rounded-lg bg-slate-900 border border-slate-700 text-white px-2 py-1.5">
+                <select ${canModify ? "" : "disabled"} onchange="updateField('${v.id}','partsWaiting',this.value)" class="rounded-lg bg-slate-900 border border-slate-700 text-white px-2 py-1.5 disabled:opacity-50">
                   <option value="Hayır" ${v.partsWaiting === "Hayır" ? "selected" : ""}>Beklemiyor</option>
                   <option value="Evet" ${v.partsWaiting === "Evet" ? "selected" : ""}>Bekliyor</option>
                 </select>
               </label>
               <label class="flex flex-col">
                 <span class="text-slate-400 mb-0.5">Mobil Onarım</span>
-                <select onchange="updateField('${v.id}','mobileRepair',this.value)" class="rounded-lg bg-slate-900 border border-slate-700 text-white px-2 py-1.5">
+                <select ${canModify ? "" : "disabled"} onchange="updateField('${v.id}','mobileRepair',this.value)" class="rounded-lg bg-slate-900 border border-slate-700 text-white px-2 py-1.5 disabled:opacity-50">
                   <option value="Yok" ${v.mobileRepair === "Yok" ? "selected" : ""}>Yok</option>
                   <option value="Var" ${v.mobileRepair === "Var" ? "selected" : ""}>Var</option>
                 </select>
@@ -1159,9 +1216,9 @@
             ` : ""}
 
             <div class="flex gap-2 mb-2">
-              <input id="noteInput_${v.id}" type="text" placeholder="Kendi adınla not bırak..."
-                class="flex-1 rounded-lg bg-slate-900 border border-slate-700 text-white px-2.5 py-1.5 text-xs" />
-              <button onclick="addMechanicNote('${v.id}')" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold">Not Ekle</button>
+              <input id="noteInput_${v.id}" type="text" ${canModify ? "" : "disabled"} placeholder="${canModify ? "Kendi adınla not bırak..." : "Sadece üstlenen usta not ekleyebilir"}"
+                class="flex-1 rounded-lg bg-slate-900 border border-slate-700 text-white px-2.5 py-1.5 text-xs disabled:opacity-50" />
+              <button ${canModify ? "" : "disabled"} onclick="addMechanicNote('${v.id}')" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold disabled:opacity-50">Not Ekle</button>
             </div>
 
             <details class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs">
