@@ -37,9 +37,8 @@
       </div>
       <form id="loginForm" class="space-y-3.5">
         <div>
-          <label class="block text-xs text-[#8b93a5] mb-1.5">E-posta veya Kullanıcı</label>
+          <label class="block text-xs text-[#8b93a5] mb-1.5">Kullanıcı</label>
           <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required
-            placeholder="umur@atolye.com veya umur"
             class="w-full rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm focus:outline-none focus:border-white/30" />
         </div>
         <div>
@@ -47,7 +46,7 @@
           <input id="password" type="password" autocomplete="current-password" required
             class="w-full rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm focus:outline-none focus:border-white/30" />
         </div>
-        <p id="loginError" class="text-xs text-rose-400 hidden">E-posta/kullanıcı adı veya şifre hatalı.</p>
+        <p id="loginError" class="text-xs text-rose-400 hidden">Kullanıcı adı veya şifre hatalı.</p>
         <button id="loginSubmitBtn" type="submit" class="w-full mt-2 bg-white text-[#0b0d12] hover:bg-slate-200 font-semibold py-2.5 rounded-2xl text-sm transition">
           Giriş
         </button>
@@ -245,6 +244,23 @@
     </div>
   </div>
 
+  <!-- EKSPERTİZ DETAY MODALI -->
+  <div id="expertiseModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="apple-card w-full max-w-2xl rounded-3xl p-5 max-h-[88vh] overflow-y-auto space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 id="expertiseModalTitle" class="text-base font-semibold text-white">Araç Ekspertizi</h2>
+          <p id="expertiseModalMeta" class="text-xs text-[#8b93a5]"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="expertiseOpenBosBtn" type="button" class="text-xs px-3 py-1.5 rounded-xl bg-sky-500/15 text-sky-300 font-medium">BOS'ta Düzenle</button>
+          <button id="closeExpertiseModalBtn" type="button" class="text-xs text-[#8b93a5] hover:text-white px-2.5 py-1.5 rounded-xl bg-white/5">Kapat</button>
+        </div>
+      </div>
+      <div id="expertiseModalBody" class="space-y-3 text-xs"></div>
+    </div>
+  </div>
+
   <!-- YENİ ARAÇ -->
   <div id="addModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="apple-card w-full max-w-xl rounded-3xl p-5 max-h-[92vh] overflow-y-auto">
@@ -255,7 +271,7 @@
       <form id="vehicleForm" class="space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <input id="plate" type="text" placeholder="Plaka (26 AJR 934)" required class="rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm uppercase" />
-          <input id="phone" type="tel" placeholder="Telefon (05xx...)" class="rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm" />
+          <input id="phone" type="tel" placeholder="Telefon" class="rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm" />
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
           <label class="flex flex-col gap-1"><span class="text-[#8b93a5]">Mobil Onarım</span><select id="mobileRepair" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2"><option value="Yok">Yok</option><option value="Var">Var</option></select></label>
@@ -319,13 +335,13 @@
       .replaceAll("ı", "i").replaceAll("ğ", "g").replaceAll("ü", "u")
       .replaceAll("ş", "s").replaceAll("ö", "o").replaceAll("ç", "c");
 
-    function toMillis(val) {
+    const toMillis = (val) => {
       if (!val) return 0;
       if (typeof val === "number") return Number.isFinite(val) ? val : 0;
       if (typeof val === "object" && typeof val.toMillis === "function") return val.toMillis();
       const parsed = Date.parse(String(val));
       return Number.isNaN(parsed) ? 0 : parsed;
-    }
+    };
 
     let vehicles = [];
     let reportResetAt = Number(localStorage.getItem(RESET_KEY) || 0) || 0;
@@ -335,9 +351,9 @@
     let currentUser = "";
     let currentRole = "usta";
     let currentDisplayName = "";
-    let currentUid = "";
     let expandedIds = new Set();
     let pendingHandoverId = null;
+    let activeExpertiseVehicleId = null;
     let adminBannerDismissed = false;
     let unsubscribeShared = null;
     let saveQueue = Promise.resolve();
@@ -351,6 +367,7 @@
 
     const roleOf = () => currentRole || "usta";
     const isAdmin = () => roleOf() === "admin" || ["umur", "ceren"].includes(currentUser);
+    const canUseWhatsApp = () => isAdmin(); // Sadece Umur ve Ceren (admin)
     const isUmur = () => currentUser === "umur";
     const isPartsAdvisor = () => roleOf() === "parts" || currentUser === "ali";
     const isUsta = () => !isAdmin() && !isPartsAdvisor();
@@ -418,8 +435,7 @@
         if (!snap.exists()) return;
         const data = snap.data() || {};
         if (!Array.isArray(data.vehicles)) return;
-        const remoteUpdatedAt = toMillis(data.updatedAt);
-        if (data.updatedBy === currentUser && (Date.now() - remoteUpdatedAt) < 1200 && (Date.now() - lastLocalWriteAt) < 1200) return;
+        if (data.updatedBy === currentUser && (Date.now() - toMillis(data.updatedAt)) < 1200 && (Date.now() - lastLocalWriteAt) < 1200) return;
         vehicles = data.vehicles;
         reportResetAt = toMillis(data.reportResetAt) || 0;
         try {
@@ -429,6 +445,9 @@
         const activeTag = document.activeElement?.tagName;
         if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
           if (currentView === "report") renderReports();
+          if (activeExpertiseVehicleId && !document.getElementById("expertiseModal")?.classList.contains("hidden")) {
+            renderExpertiseModal(activeExpertiseVehicleId);
+          }
           render();
         }
       }, () => {
@@ -476,19 +495,12 @@
       return null;
     }
 
-    function normalizeTrPhoneToWa(phone) {
-      let digits = String(phone || "").replace(/\D/g, "");
+    function buildWhatsAppUrl(v) {
+      if (!canUseWhatsApp()) return null;
+      let digits = String(v.phone || "").replace(/\D/g, "");
       if (!digits) return null;
       if (digits.startsWith("0090")) digits = digits.slice(2);
-      if (digits.startsWith("90") && digits.length >= 12) return digits;
-      if (digits.startsWith("0") && digits.length === 11) return "9" + digits;
-      if (digits.length === 10 && digits.startsWith("5")) return "90" + digits;
-      return digits.length >= 10 ? digits : null;
-    }
-
-    function buildWhatsAppUrl(v) {
-      const intl = normalizeTrPhoneToWa(v.phone);
-      if (!intl) return null;
+      const intl = digits.startsWith("90") ? digits : `90${digits.replace(/^0+/, "")}`;
       const partLine = getMissingPartsSummary(v);
       const lines = [
         `Merhaba, ${v.plate} plakalı aracınızın güncel durumu: ${v.status}.`,
@@ -570,8 +582,8 @@
     async function performLogout() {
       if (unsubscribeShared) { unsubscribeShared(); unsubscribeShared = null; }
       try { sessionStorage.clear(); } catch {}
-      currentUser = ""; currentRole = "usta"; currentDisplayName = ""; currentUid = "";
-      currentView = "list"; expandedIds.clear(); pendingHandoverId = null;
+      currentUser = ""; currentRole = "usta"; currentDisplayName = "";
+      currentView = "list"; expandedIds.clear(); pendingHandoverId = null; activeExpertiseVehicleId = null;
       closeDrawer();
       try { await signOut(auth); } catch {}
       document.getElementById("appScreen")?.classList.add("hidden");
@@ -584,7 +596,7 @@
     document.getElementById("drawerBackdrop")?.addEventListener("click", closeDrawer);
     document.getElementById("logoutBtn")?.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); performLogout(); });
 
-    // --- FIREBASE AUTH GİRİŞ & ROL ---
+    // --- GİRİŞ (FIREBASE AUTH + users/{uid}) ---
     function applyRoleUI() {
       const admin = isAdmin(), partsRole = isPartsAdvisor(), usta = isUsta();
       document.getElementById("topAddBtn")?.classList.toggle("hidden", !admin);
@@ -613,11 +625,10 @@
     }
 
     async function loadUserProfile(user) {
-      currentUid = user.uid;
-      const emailPrefix = asciiSlug((user.email || "").split("@")[0]);
-      currentUser = emailPrefix;
-      currentRole = ["umur", "ceren"].includes(emailPrefix) ? "admin" : emailPrefix === "ali" ? "parts" : "usta";
-      currentDisplayName = displayName(emailPrefix);
+      const prefix = asciiSlug((user.email || "").split("@")[0]);
+      currentUser = prefix;
+      currentRole = ["umur", "ceren"].includes(prefix) ? "admin" : prefix === "ali" ? "parts" : "usta";
+      currentDisplayName = displayName(prefix);
       try {
         const snap = await getDoc(doc(db, "users", user.uid));
         if (snap.exists()) {
@@ -626,9 +637,7 @@
           if (d.role) currentRole = String(d.role).trim().toLowerCase();
           if (d.name) currentDisplayName = String(d.name).trim();
         }
-      } catch (err) {
-        console.warn("users/{uid} read fallback:", err);
-      }
+      } catch {}
     }
 
     onAuthStateChanged(auth, async (user) => {
@@ -648,17 +657,14 @@
       const errEl = document.getElementById("loginError");
       errEl.classList.add("hidden");
       btn.disabled = true;
-      btn.textContent = "Giriş yapılıyor…";
       try {
         let raw = String(document.getElementById("username").value || "").trim().toLowerCase();
         if (!raw.includes("@")) raw = `${asciiSlug(raw)}@atolye.com`;
-        const pass = document.getElementById("password").value;
-        await signInWithEmailAndPassword(auth, raw, pass);
+        await signInWithEmailAndPassword(auth, raw, document.getElementById("password").value);
       } catch {
         errEl.classList.remove("hidden");
       } finally {
         btn.disabled = false;
-        btn.textContent = "Giriş";
       }
     });
 
@@ -733,6 +739,62 @@
       pushAudit(v, `BOS işlendi (${parsed.parts.length} parça, ${parsed.labor.length} işçilik)`);
       ta.value = "";
       persistVehicles(true); render();
+    });
+
+    // --- EKSPERTİZ DETAY MODALI ---
+    function renderExpertiseModal(id) {
+      const v = vehicles.find((x) => x.id === id);
+      if (!v) return;
+      ensureVehicleShape(v);
+      activeExpertiseVehicleId = id;
+      const canParts = canManageParts();
+      const missingParts = v.expertise.parts.filter((p) => !p.done);
+      document.getElementById("expertiseModalTitle").textContent = `${v.plate} · Ekspertiz Detayı`;
+      document.getElementById("expertiseModalMeta").textContent =
+        `${missingParts.length} eksik parça / ${v.expertise.parts.length} toplam parça · ${v.expertise.labor.length} işçilik`;
+      document.getElementById("expertiseOpenBosBtn")?.classList.toggle("hidden", !canParts);
+
+      document.getElementById("expertiseModalBody").innerHTML = `
+        ${v.partsLogisticsNote ? `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 text-amber-200">Lojistik Notu: ${v.partsLogisticsNote}</div>` : ""}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
+            <div class="font-medium text-amber-300">Eksik / Gelen Parçalar</div>
+            ${v.expertise.parts.length ? v.expertise.parts.map((p) => `
+              <label class="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0 cursor-pointer">
+                <span class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${p.code ? p.code + " " : ""}${p.text} ×${p.qty || 1}</span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span class="${p.done ? "text-emerald-400" : "text-amber-300"}">${p.done ? "Geldi" : "Eksik"}</span>
+                  <input type="checkbox" ${p.done ? "checked" : ""} ${canParts ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
+                </span>
+              </label>`).join("") : `<div class="text-[#8b93a5]">Parça kalemi yok.</div>`}
+          </div>
+          <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
+            <div class="font-medium text-sky-300">İşçilik Kalemleri</div>
+            ${v.expertise.labor.length ? v.expertise.labor.map((l) => `
+              <label class="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0 cursor-pointer">
+                <span class="${l.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${l.code ? l.code + " " : ""}${l.text}</span>
+                <input type="checkbox" ${l.done ? "checked" : ""} ${canModifyJob(v) ? "" : "disabled"} data-labor-toggle="${v.id}|${l.id}" />
+              </label>`).join("") : `<div class="text-[#8b93a5]">İşçilik kalemi yok.</div>`}
+          </div>
+        </div>
+      `;
+    }
+    function openExpertiseModal(id) {
+      renderExpertiseModal(id);
+      document.getElementById("expertiseModal")?.classList.remove("hidden");
+    }
+    document.getElementById("closeExpertiseModalBtn")?.addEventListener("click", () => {
+      activeExpertiseVehicleId = null;
+      document.getElementById("expertiseModal")?.classList.add("hidden");
+    });
+    document.getElementById("expertiseOpenBosBtn")?.addEventListener("click", () => {
+      if (!activeExpertiseVehicleId || !canManageParts()) return;
+      const id = activeExpertiseVehicleId;
+      activeExpertiseVehicleId = null;
+      document.getElementById("expertiseModal")?.classList.add("hidden");
+      switchView("bos");
+      const sel = document.getElementById("bosVehicleSelect");
+      if (sel) { sel.value = id; renderBosWorkspace(); }
     });
 
     // --- YENİ ARAÇ & DEVİR & UYARI ---
@@ -960,6 +1022,8 @@
         const id = target.dataset.expand;
         if (expandedIds.has(id)) expandedIds.delete(id); else expandedIds.add(id);
         render();
+      } else if (target.dataset.expertise) {
+        openExpertiseModal(target.dataset.expertise);
       } else if (target.dataset.notified) {
         markAdminNotified(target.dataset.notified);
       } else if (target.dataset.take) {
@@ -968,6 +1032,7 @@
       } else if (target.dataset.handover) {
         openHandoverModal(target.dataset.handover);
       } else if (target.dataset.openBos) {
+        if (!canManageParts()) return alert("BOS ekranı Ali ve yöneticilere açıktır.");
         const id = target.dataset.openBos;
         switchView("bos");
         const sel = document.getElementById("bosVehicleSelect");
@@ -1021,7 +1086,9 @@
         if (v.expertise.parts.length && v.expertise.parts.every((p) => p.done)) v.partsWaiting = "Hayır";
         v.updatedBy = currentUser; v.updatedAt = Date.now();
         pushAudit(v, `Parça ${item.code ? item.code + " " : ""}${item.text}: ${item.done ? "Geldi" : "Bekliyor"}`);
-        persistVehicles(true); render();
+        persistVehicles(true);
+        if (activeExpertiseVehicleId === id) renderExpertiseModal(id);
+        render();
       } else if (el.dataset.laborToggle) {
         const [id, laborId] = el.dataset.laborToggle.split("|");
         const v = vehicles.find((x) => x.id === id);
@@ -1030,7 +1097,9 @@
         const item = v.expertise.labor.find((l) => l.id === laborId); if (!item) return;
         item.done = el.checked;
         v.updatedBy = currentUser; v.updatedAt = Date.now();
-        persistVehicles(true); render();
+        persistVehicles(true);
+        if (activeExpertiseVehicleId === id) renderExpertiseModal(id);
+        render();
       } else if (el.dataset.field) {
         const [id, field] = el.dataset.field.split("|");
         const v = vehicles.find((x) => x.id === id); if (!v) return;
@@ -1188,7 +1257,8 @@
         const canParts = canManageParts();
         const allowedStatuses = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
         const statusOpts = allowedStatuses.includes(v.status) ? allowedStatuses : [v.status, ...allowedStatuses];
-        const missingParts = v.expertise.parts.filter((p) => !p.done).length;
+        const pendingParts = v.expertise.parts.filter((p) => !p.done);
+        const missingParts = pendingParts.length;
 
         return `
           <article class="apple-card rounded-3xl p-4 space-y-3 ${urgent ? "urgent-ring" : ""}">
@@ -1197,7 +1267,7 @@
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-base font-semibold text-white">${v.plate}</span>
                   <span class="text-xs px-2.5 py-0.5 rounded-full bg-white/8 text-slate-200">${v.status}</span>
-                  ${missingParts ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">${missingParts} parça</span>` : ""}
+                  ${missingParts ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">${missingParts} eksik parça</span>` : ""}
                   ${isAdmin() && ns.due ? `<span class="text-xs px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">${ns.days}g haber yok</span>` : ""}
                 </div>
                 <div class="text-xs text-[#8b93a5]">
@@ -1207,6 +1277,7 @@
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
                 ${wa ? `<a href="${wa}" target="_blank" rel="noopener noreferrer" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
+                <button type="button" data-expertise="${v.id}" class="text-xs px-2.5 py-1.5 rounded-xl bg-sky-500/15 text-sky-300 font-medium">Ekspertiz</button>
                 ${isAdmin() && ns.due ? `<button type="button" data-notified="${v.id}" class="text-xs px-2.5 py-1.5 rounded-xl bg-amber-400 text-[#0b0d12] font-semibold">Haber Verildi</button>` : ""}
                 ${!v.archived && !v.assignedTo && canTakeJobs() ? `<button type="button" data-take="${v.id}" class="text-xs px-3 py-1.5 rounded-xl bg-white text-[#0b0d12] font-semibold">Üstlen</button>` : ""}
                 ${canHandoverJob(v) ? `<button type="button" data-handover="${v.id}" class="text-xs px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 font-medium">Devret</button>` : ""}
@@ -1234,6 +1305,28 @@
                     <span class="text-[#8b93a5]">Telefon</span>
                     <input type="tel" value="${v.phone || ""}" ${isAdmin() ? "" : "disabled"} data-field="${v.id}|phone" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2" />
                   </label>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
+                    <div class="font-medium text-amber-300">Eksik / Gelen Parçalar (${missingParts}/${v.expertise.parts.length})</div>
+                    ${v.expertise.parts.length ? v.expertise.parts.map((p) => `
+                      <label class="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0 cursor-pointer">
+                        <span class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${p.code ? p.code + " " : ""}${p.text} ×${p.qty || 1}</span>
+                        <span class="flex items-center gap-2 shrink-0">
+                          <span class="${p.done ? "text-emerald-400" : "text-amber-300"}">${p.done ? "Geldi" : "Eksik"}</span>
+                          <input type="checkbox" ${p.done ? "checked" : ""} ${canParts ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
+                        </span>
+                      </label>`).join("") : `<div class="text-[#8b93a5]">Parça kaydı yok${v.partsWaiting === "Evet" ? " (Parça bekleniyor)" : ""}.</div>`}
+                  </div>
+                  <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
+                    <div class="font-medium text-sky-300">İşçilik Detayları (${v.expertise.labor.length})</div>
+                    ${v.expertise.labor.length ? v.expertise.labor.map((l) => `
+                      <label class="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0 cursor-pointer">
+                        <span class="${l.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${l.text}</span>
+                        <input type="checkbox" ${l.done ? "checked" : ""} ${canModifyJob(v) ? "" : "disabled"} data-labor-toggle="${v.id}|${l.id}" />
+                      </label>`).join("") : `<div class="text-[#8b93a5]">İşçilik kaydı yok.</div>`}
+                  </div>
                 </div>
 
                 <div class="flex gap-2">
