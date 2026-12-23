@@ -75,6 +75,7 @@
         </button>
         <button id="menuAddVehicleBtn" type="button" class="w-full text-left px-3.5 py-2.5 rounded-2xl text-sm font-medium text-slate-200 hover:bg-white/5 transition">Yeni Araç</button>
         <button id="menuReportBtn" type="button" data-view="report" class="nav-view-btn w-full text-left px-3.5 py-2.5 rounded-2xl text-sm font-medium text-slate-200 hover:bg-white/5 transition">Raporlar</button>
+        <button id="menuLogsBtn" type="button" data-view="logs" class="nav-view-btn hidden w-full text-left px-3.5 py-2.5 rounded-2xl text-sm font-medium text-emerald-300 hover:bg-white/5 transition">Loglar</button>
       </nav>
 
       <div id="adminBackupSection" class="pt-4 border-t border-white/10 space-y-2">
@@ -172,8 +173,8 @@
     <section id="partsView" class="hidden space-y-3">
       <div class="apple-card rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-base font-semibold text-white">Yedek Parça Takibi</h2>
-          <p class="text-xs text-[#8b93a5]">Gelen/bekleyen parçaları işaretle ve yurt dışı / teslim notunu yayınla.</p>
+          <h2 class="text-base font-semibold text-white">Yedek Parça & Çift Onaylı Teslim</h2>
+          <p class="text-xs text-[#8b93a5]">Depodan ustaya teslimi başlat, usta teslim aldım/almadı onaylasın.</p>
         </div>
         <button type="button" data-view="list" class="nav-view-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/8 hover:bg-white/12 text-white">Araçlara Dön</button>
       </div>
@@ -227,6 +228,18 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <!-- SADECE UMUR: LOG KAYITLARI -->
+    <section id="logsView" class="hidden space-y-4">
+      <div class="apple-card rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold text-white">Sistem & Parça Teslim Logları</h2>
+          <p class="text-xs text-[#8b93a5]">Yalnızca Umur hesabına açık denetim kayıtları.</p>
+        </div>
+        <button type="button" data-view="list" class="nav-view-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/8 text-white">Araçlara Dön</button>
+      </div>
+      <div id="logsList" class="space-y-2"></div>
     </section>
   </div>
 
@@ -343,6 +356,11 @@
       return Number.isNaN(parsed) ? 0 : parsed;
     };
 
+    const isMeaningfulItemText = (txt) => {
+      const clean = String(txt || "").replace(/[_-]/g, " ").replace(/[×x]\s*\d+/gi, "").trim();
+      return clean.length >= 2 && /[a-zA-ZçğıöşüÇĞİÖŞÜ0-9]/.test(clean);
+    };
+
     let vehicles = [];
     let reportResetAt = Number(localStorage.getItem(RESET_KEY) || 0) || 0;
     let currentTab = "active";
@@ -367,7 +385,7 @@
 
     const roleOf = () => currentRole || "usta";
     const isAdmin = () => roleOf() === "admin" || ["umur", "ceren"].includes(currentUser);
-    const canUseWhatsApp = () => isAdmin(); // Sadece Umur ve Ceren (admin)
+    const canUseWhatsApp = () => isAdmin();
     const isUmur = () => currentUser === "umur";
     const isPartsAdvisor = () => roleOf() === "parts" || currentUser === "ali";
     const isUsta = () => !isAdmin() && !isPartsAdvisor();
@@ -443,8 +461,9 @@
           localStorage.setItem(RESET_KEY, String(reportResetAt));
         } catch {}
         const activeTag = document.activeElement?.tagName;
-        if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
+        if (activeTag !== "INPUT" && activeTag !== "TEXTAREA" && activeTag !== "SELECT") {
           if (currentView === "report") renderReports();
+          if (currentView === "logs") renderLogsPage();
           if (activeExpertiseVehicleId && !document.getElementById("expertiseModal")?.classList.contains("hidden")) {
             renderExpertiseModal(activeExpertiseVehicleId);
           }
@@ -465,8 +484,13 @@
       if (!Array.isArray(v.notes)) v.notes = [];
       if (!Array.isArray(v.auditLogs)) v.auditLogs = [];
       if (!v.expertise || typeof v.expertise !== "object") v.expertise = { rawText: "", parts: [], labor: [] };
-      if (!Array.isArray(v.expertise.parts)) v.expertise.parts = [];
-      if (!Array.isArray(v.expertise.labor)) v.expertise.labor = [];
+      v.expertise.parts = (Array.isArray(v.expertise.parts) ? v.expertise.parts : []).filter((p) => isMeaningfulItemText(p?.text || p?.code));
+      v.expertise.labor = (Array.isArray(v.expertise.labor) ? v.expertise.labor : []).filter((l) => isMeaningfulItemText(l?.text || l?.code));
+      for (const p of v.expertise.parts) {
+        if (!p.handover || typeof p.handover !== "object") {
+          p.handover = { status: "bekliyor", mechanic: null, deliveredBy: null, deliveredAt: null, receivedBy: null, receivedAt: null, rejectReason: "" };
+        }
+      }
       if (typeof v.partsLogisticsNote !== "string") v.partsLogisticsNote = "";
       const notifMs = toMillis(v.lastNotifiedAt);
       v.lastNotifiedAt = notifMs || created;
@@ -474,8 +498,22 @@
     }
 
     function pushAudit(v, action) {
-      v.auditLogs.unshift({ at: Date.now(), by: currentUser, action });
-      v.auditLogs = v.auditLogs.slice(0, 30);
+      v.auditLogs.unshift({ at: Date.now(), by: currentUser, plate: v.plate, action });
+      v.auditLogs = v.auditLogs.slice(0, 60);
+    }
+
+    function handoverBadge(p) {
+      const h = p.handover || {};
+      if (h.status === "teslim_bekliyor") {
+        return `<span class="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">Teslim bekliyor · ${displayName(h.mechanic)}</span>`;
+      }
+      if (h.status === "teslim_onaylandi") {
+        return `<span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">Onaylandı · ${displayName(h.mechanic)} (${fmtDateTime(h.receivedAt)})</span>`;
+      }
+      if (h.status === "itiraz_edildi") {
+        return `<span class="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Alınmadı / İtiraz · ${displayName(h.mechanic)}</span>`;
+      }
+      return "";
     }
 
     // --- WHATSAPP & 2 GÜN HABER UYARISI ---
@@ -598,13 +636,14 @@
 
     // --- GİRİŞ (FIREBASE AUTH + users/{uid}) ---
     function applyRoleUI() {
-      const admin = isAdmin(), partsRole = isPartsAdvisor(), usta = isUsta();
+      const admin = isAdmin(), partsRole = isPartsAdvisor(), usta = isUsta(), umur = isUmur();
       document.getElementById("topAddBtn")?.classList.toggle("hidden", !admin);
       document.getElementById("menuAddVehicleBtn")?.classList.toggle("hidden", !admin);
       document.getElementById("menuReportBtn")?.classList.toggle("hidden", !admin);
+      document.getElementById("menuLogsBtn")?.classList.toggle("hidden", !umur);
       document.getElementById("menuBosBtn")?.classList.toggle("hidden", usta);
       document.getElementById("adminBackupSection")?.classList.toggle("hidden", !admin);
-      document.getElementById("resetPerformanceBtn")?.classList.toggle("hidden", !isUmur());
+      document.getElementById("resetPerformanceBtn")?.classList.toggle("hidden", !umur);
       ["tabActive", "tabParts", "tabReadyRepair", "tabMech", "tabGlass", "tabUrgent", "tabArchived"].forEach((id) =>
         document.getElementById(id)?.classList.toggle("hidden", usta)
       );
@@ -670,6 +709,7 @@
 
     // --- GÖRÜNÜM & SEKMELER ---
     function switchView(view) {
+      if (view === "logs" && !isUmur()) return alert("Log kayıtları yalnızca Umur'a açıktır.");
       if (view === "report" && !isAdmin()) return alert("Raporlar yalnızca yöneticilere açıktır.");
       if (view === "bos" && !canManageParts()) return alert("BOS ekranı Ali ve yöneticilere açıktır.");
       currentView = view;
@@ -677,10 +717,12 @@
       document.getElementById("bosView").classList.toggle("hidden", view !== "bos");
       document.getElementById("partsView").classList.toggle("hidden", view !== "parts");
       document.getElementById("reportView").classList.toggle("hidden", view !== "report");
+      document.getElementById("logsView").classList.toggle("hidden", view !== "logs");
       document.getElementById("headerTitle").textContent =
-        view === "bos" ? "BOS Ekspertiz" : view === "parts" ? "Yedek Parça" : view === "report" ? "Raporlar" : "Araçlar";
+        view === "bos" ? "BOS Ekspertiz" : view === "parts" ? "Yedek Parça" : view === "report" ? "Raporlar" : view === "logs" ? "Loglar" : "Araçlar";
       closeDrawer();
       if (view === "report") renderReports();
+      if (view === "logs") renderLogsPage();
       render();
     }
 
@@ -691,7 +733,8 @@
       currentTab = tab;
       document.querySelectorAll(".tab-btn").forEach((el) => {
         const active = el.dataset.tab === tab;
-        el.className = `tab-btn ${el.id === "tabMyJobs" && !isUsta() ? "hidden " : ""}shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition ${
+        const hideForUsta = isUsta() ? (el.id !== "tabMyJobs" && !["idle", "busy"].includes(el.dataset.tab)) : (el.id === "tabMyJobs");
+        el.className = `tab-btn ${hideForUsta ? "hidden " : ""}shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition ${
           active ? "bg-white text-[#0b0d12] font-semibold" : "bg-[#131720] text-[#8b93a5] border border-white/8 hover:text-white"
         }`;
       });
@@ -706,17 +749,18 @@
       const labor = [], parts = [];
       for (const line of lines) {
         const upper = line.toLocaleUpperCase("tr-TR");
+        if (/^[_=-]{2,}$/.test(line)) continue;
         if (upper === "İŞÇİLİK" || upper.startsWith("İŞÇİLİK AÇIKLAMA")) { mode = "labor"; continue; }
         if (upper.startsWith("YEDEK PARÇA TALEBİ") || upper.startsWith("PARÇA KODU")) { mode = "parts"; continue; }
         if (upper.startsWith("TOPLAM TUTAR") || upper.startsWith("TOPLAM KALEM") || upper.startsWith("KDV ") || upper.startsWith("BOS.TOFAS.COM.TR") || upper.startsWith("BU FORM TAHMİNİ") || /^\d+\/\d+$/.test(upper)) { mode = null; continue; }
         if (mode === "labor") {
           const m = line.match(/^([A-Z0-9-]+)\s+(.+?)\s+\d+(?:,\d+)?\s+(\d+(?:,\d+)?)\s+[\d.,]+\s+[\d.,]+\s+NORMAL$/i);
-          if (m) labor.push({ id: `lab_${Date.now()}_${labor.length}`, code: m[1].toUpperCase(), text: m[2].trim(), qty: m[3], done: false });
-          else if (!upper.includes("NORMAL")) labor.push({ id: `lab_${Date.now()}_${labor.length}`, code: "", text: line, qty: "1", done: false });
+          if (m && isMeaningfulItemText(m[2])) labor.push({ id: `lab_${Date.now()}_${labor.length}`, code: m[1].toUpperCase(), text: m[2].trim(), qty: m[3], done: false });
+          else if (!upper.includes("NORMAL") && isMeaningfulItemText(line)) labor.push({ id: `lab_${Date.now()}_${labor.length}`, code: "", text: line, qty: "1", done: false });
         } else if (mode === "parts") {
           const m = line.match(/^([A-Z0-9-]+)\s+(.+?)\s+(?:[A-Z]\s+)?\d+(?:,\d+)?\s+(\d+(?:,\d+)?)\s+[\d.,]+\s+[\d.,]+\s+NORMAL$/i);
-          if (m) parts.push({ id: `prt_${Date.now()}_${parts.length}`, code: m[1].toUpperCase(), text: m[2].trim(), qty: m[3], done: false });
-          else if (!upper.includes("NORMAL")) parts.push({ id: `prt_${Date.now()}_${parts.length}`, code: "", text: line, qty: "1", done: false });
+          if (m && isMeaningfulItemText(m[2])) parts.push({ id: `prt_${Date.now()}_${parts.length}`, code: m[1].toUpperCase(), text: m[2].trim(), qty: m[3], done: false, handover: { status: "bekliyor", mechanic: null, deliveredBy: null, deliveredAt: null, receivedBy: null, receivedAt: null, rejectReason: "" } });
+          else if (!upper.includes("NORMAL") && isMeaningfulItemText(line)) parts.push({ id: `prt_${Date.now()}_${parts.length}`, code: "", text: line, qty: "1", done: false, handover: { status: "bekliyor", mechanic: null, deliveredBy: null, deliveredAt: null, receivedBy: null, receivedAt: null, rejectReason: "" } });
         }
       }
       return { labor, parts };
@@ -741,6 +785,60 @@
       persistVehicles(true); render();
     });
 
+    // --- ÇİFT TARAFLI PARÇA TESLİM ONAYI ---
+    function deliverPartToMechanic(vehicleId, partId, mechanic) {
+      if (!canManageParts()) return alert("Depodan teslimi yalnızca Ali veya yönetici başlatabilir.");
+      if (!mechanic) return alert("Teslim edilecek ustayı seç.");
+      const v = vehicles.find((x) => x.id === vehicleId);
+      if (!v) return;
+      ensureVehicleShape(v);
+      const p = v.expertise.parts.find((x) => x.id === partId);
+      if (!p) return;
+      const now = Date.now();
+      p.handover = {
+        status: "teslim_bekliyor",
+        mechanic: asciiSlug(mechanic),
+        deliveredBy: currentUser,
+        deliveredAt: now,
+        receivedBy: null,
+        receivedAt: null,
+        rejectReason: ""
+      };
+      v.updatedBy = currentUser; v.updatedAt = now;
+      pushAudit(v, `Parça teslim başlatıldı: ${p.code ? p.code + " " : ""}${p.text} → ${displayName(mechanic)} (usta onayı bekleniyor)`);
+      persistVehicles(true);
+      if (activeExpertiseVehicleId === vehicleId) renderExpertiseModal(vehicleId);
+      render();
+    }
+
+    function confirmPartReceipt(vehicleId, partId, accepted) {
+      const v = vehicles.find((x) => x.id === vehicleId);
+      if (!v) return;
+      ensureVehicleShape(v);
+      const p = v.expertise.parts.find((x) => x.id === partId);
+      if (!p) return;
+      const h = p.handover || {};
+      const isTargetMechanic = isUsta() && h.mechanic === currentUser;
+      if (!isTargetMechanic && !isAdmin()) return alert("Bu teslimi yalnızca ilgili usta (veya yönetici) onaylayabilir.");
+      const now = Date.now();
+      if (accepted) {
+        p.handover = { ...h, status: "teslim_onaylandi", receivedBy: currentUser, receivedAt: now, rejectReason: "" };
+        p.done = true;
+        if (v.expertise.parts.length && v.expertise.parts.every((x) => x.done)) v.partsWaiting = "Hayır";
+        pushAudit(v, `Parça teslimi onaylandı: ${p.code ? p.code + " " : ""}${p.text} (${displayName(currentUser)} aldı)`);
+      } else {
+        const reason = (prompt("Alınmadı / itiraz nedeni (kısa):") || "Usta teslim almadığını bildirdi").trim();
+        p.handover = { ...h, status: "itiraz_edildi", receivedBy: currentUser, receivedAt: now, rejectReason: reason };
+        p.done = false;
+        v.partsWaiting = "Evet";
+        pushAudit(v, `Parça teslimine itiraz: ${p.code ? p.code + " " : ""}${p.text} (${displayName(currentUser)} - ${reason})`);
+      }
+      v.updatedBy = currentUser; v.updatedAt = now;
+      persistVehicles(true);
+      if (activeExpertiseVehicleId === vehicleId) renderExpertiseModal(vehicleId);
+      render();
+    }
+
     // --- EKSPERTİZ DETAY MODALI ---
     function renderExpertiseModal(id) {
       const v = vehicles.find((x) => x.id === id);
@@ -754,19 +852,41 @@
         `${missingParts.length} eksik parça / ${v.expertise.parts.length} toplam parça · ${v.expertise.labor.length} işçilik`;
       document.getElementById("expertiseOpenBosBtn")?.classList.toggle("hidden", !canParts);
 
+      const mechOptions = MECHANICS.map((m) => `<option value="${m}">${displayName(m)}</option>`).join("");
+
       document.getElementById("expertiseModalBody").innerHTML = `
         ${v.partsLogisticsNote ? `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 text-amber-200">Lojistik Notu: ${v.partsLogisticsNote}</div>` : ""}
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
-            <div class="font-medium text-amber-300">Eksik / Gelen Parçalar</div>
-            ${v.expertise.parts.length ? v.expertise.parts.map((p) => `
-              <label class="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0 cursor-pointer">
-                <span class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${p.code ? p.code + " " : ""}${p.text} ×${p.qty || 1}</span>
-                <span class="flex items-center gap-2 shrink-0">
-                  <span class="${p.done ? "text-emerald-400" : "text-amber-300"}">${p.done ? "Geldi" : "Eksik"}</span>
-                  <input type="checkbox" ${p.done ? "checked" : ""} ${canParts ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
-                </span>
-              </label>`).join("") : `<div class="text-[#8b93a5]">Parça kalemi yok.</div>`}
+        <div class="grid grid-cols-1 gap-3">
+          <div class="apple-subtle rounded-2xl p-3 space-y-2">
+            <div class="font-medium text-amber-300">Eksik / Gelen Parçalar & Çift Onaylı Teslim</div>
+            ${v.expertise.parts.length ? v.expertise.parts.map((p) => {
+              const h = p.handover || {};
+              const canApprove = (isUsta() && h.mechanic === currentUser && h.status === "teslim_bekliyor") || (isAdmin() && h.status === "teslim_bekliyor");
+              return `
+                <div class="py-2 border-b border-white/5 last:border-0 flex flex-wrap items-center justify-between gap-2">
+                  <div class="space-y-0.5 min-w-0">
+                    <div class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"} font-medium">${p.code ? p.code + " " : ""}${p.text} ×${p.qty || 1}</div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="${p.done ? "text-emerald-400" : "text-amber-300"}">${p.done ? "Geldi" : "Eksik"}</span>
+                      ${handoverBadge(p)}
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    ${canParts ? `
+                      <select id="mechSel_${v.id}_${p.id}" class="rounded-lg bg-[#0b0d12] border border-white/10 text-white px-2 py-1 text-[11px]">
+                        <option value="">Usta seç</option>
+                        ${mechOptions}
+                      </select>
+                      <button type="button" data-deliver-part="${v.id}|${p.id}" class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-200 text-[11px] font-medium">Teslim Et</button>
+                    ` : ""}
+                    ${canApprove ? `
+                      <button type="button" data-confirm-part="${v.id}|${p.id}|yes" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-[#0b0d12] text-[11px] font-semibold">Aldım</button>
+                      <button type="button" data-confirm-part="${v.id}|${p.id}|no" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 text-[11px] font-medium">Almadım</button>
+                    ` : ""}
+                    <input type="checkbox" ${p.done ? "checked" : ""} ${canParts ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
+                  </div>
+                </div>`;
+            }).join("") : `<div class="text-[#8b93a5]">Parça kalemi yok.</div>`}
           </div>
           <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
             <div class="font-medium text-sky-300">İşçilik Kalemleri</div>
@@ -990,6 +1110,26 @@
       }).join("");
     }
 
+    function renderLogsPage() {
+      const box = document.getElementById("logsList");
+      if (!box) return;
+      if (!isUmur()) { box.innerHTML = `<div class="apple-card rounded-3xl p-6 text-xs text-rose-300">Yetkisiz erişim.</div>`; return; }
+      const allLogs = [];
+      for (const v of vehicles) {
+        ensureVehicleShape(v);
+        for (const l of v.auditLogs) {
+          allLogs.push({ at: toMillis(l.at), by: l.by, plate: l.plate || v.plate, action: l.action });
+        }
+      }
+      allLogs.sort((a, b) => b.at - a.at);
+      box.innerHTML = allLogs.length ? allLogs.slice(0, 200).map((l) => `
+        <div class="apple-card rounded-2xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div class="text-slate-200"><strong class="text-white">${l.plate}</strong> · ${l.action}</div>
+          <div class="text-[#8b93a5]">${fmtDateTime(l.at)} · ${displayName(l.by)}</div>
+        </div>
+      `).join("") : `<div class="apple-card rounded-3xl p-6 text-xs text-[#8b93a5]">Log kaydı yok.</div>`;
+    }
+
     // --- YEDEKLEME ---
     document.getElementById("exportJsonBtn").addEventListener("click", () => {
       if (!isAdmin()) return;
@@ -1024,6 +1164,13 @@
         render();
       } else if (target.dataset.expertise) {
         openExpertiseModal(target.dataset.expertise);
+      } else if (target.dataset.deliverPart) {
+        const [vid, pid] = target.dataset.deliverPart.split("|");
+        const sel = document.getElementById(`mechSel_${vid}_${pid}`) || document.getElementById(`pmech_${vid}_${pid}`);
+        deliverPartToMechanic(vid, pid, sel?.value || "");
+      } else if (target.dataset.confirmPart) {
+        const [vid, pid, ans] = target.dataset.confirmPart.split("|");
+        confirmPartReceipt(vid, pid, ans === "yes");
       } else if (target.dataset.notified) {
         markAdminNotified(target.dataset.notified);
       } else if (target.dataset.take) {
@@ -1174,6 +1321,7 @@
 
     function renderPartsPage() {
       const active = vehicles.filter((v) => !v.archived), canEdit = canManageParts();
+      const mechOpts = MECHANICS.map((m) => `<option value="${m}">${displayName(m)}</option>`).join("");
       document.getElementById("partsPageList").innerHTML = active.map((v) => {
         ensureVehicleShape(v);
         const missing = v.expertise.parts.filter((p) => !p.done).length;
@@ -1187,11 +1335,31 @@
               <input id="pnote_${v.id}" type="text" value="${v.partsLogisticsNote || ""}" ${canEdit ? "" : "disabled"} placeholder="Yurt dışı / teslim notu..." class="flex-1 rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2 text-xs disabled:opacity-50" />
               ${canEdit ? `<button type="button" data-publish-parts-note="${v.id}|pnote_${v.id}" class="px-3.5 py-2 rounded-2xl bg-white text-[#0b0d12] text-xs font-semibold">Yayınla</button>` : ""}
             </div>
-            ${v.expertise.parts.length ? `<div class="divide-y divide-white/5 rounded-2xl apple-subtle px-3">${v.expertise.parts.map((p) => `
-              <label class="flex items-center justify-between gap-2 py-2 text-xs cursor-pointer">
-                <span class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${p.code ? p.code + " " : ""}${p.text}</span>
-                <span class="flex items-center gap-2"><span class="${p.done ? "text-emerald-400" : "text-amber-300"}">${p.done ? "Geldi" : "Bekliyor"}</span><input type="checkbox" ${p.done ? "checked" : ""} ${canEdit ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" /></span>
-              </label>`).join("")}</div>` : ""}
+            ${v.expertise.parts.length ? `<div class="divide-y divide-white/5 rounded-2xl apple-subtle px-3">${v.expertise.parts.map((p) => {
+              const h = p.handover || {};
+              const canApprove = (isUsta() && h.mechanic === currentUser && h.status === "teslim_bekliyor") || (isAdmin() && h.status === "teslim_bekliyor");
+              return `
+                <div class="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                  <div class="space-y-0.5">
+                    <div class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${p.code ? p.code + " " : ""}${p.text}</div>
+                    <div class="flex items-center gap-1.5">${handoverBadge(p)}</div>
+                  </div>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    ${canEdit ? `
+                      <select id="pmech_${v.id}_${p.id}" class="rounded-lg bg-[#0b0d12] border border-white/10 text-white px-2 py-1 text-[11px]">
+                        <option value="">Usta seç</option>
+                        ${mechOpts}
+                      </select>
+                      <button type="button" data-deliver-part="${v.id}|${p.id}" class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-200 text-[11px]">Teslim Et</button>
+                    ` : ""}
+                    ${canApprove ? `
+                      <button type="button" data-confirm-part="${v.id}|${p.id}|yes" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-[#0b0d12] text-[11px] font-semibold">Aldım</button>
+                      <button type="button" data-confirm-part="${v.id}|${p.id}|no" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 text-[11px]">Almadım</button>
+                    ` : ""}
+                    <input type="checkbox" ${p.done ? "checked" : ""} ${canEdit ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
+                  </div>
+                </div>`;
+            }).join("")}</div>` : ""}
           </div>
         `;
       }).join("");
@@ -1310,14 +1478,27 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
                     <div class="font-medium text-amber-300">Eksik / Gelen Parçalar (${missingParts}/${v.expertise.parts.length})</div>
-                    ${v.expertise.parts.length ? v.expertise.parts.map((p) => `
-                      <label class="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0 cursor-pointer">
-                        <span class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${p.code ? p.code + " " : ""}${p.text} ×${p.qty || 1}</span>
-                        <span class="flex items-center gap-2 shrink-0">
-                          <span class="${p.done ? "text-emerald-400" : "text-amber-300"}">${p.done ? "Geldi" : "Eksik"}</span>
-                          <input type="checkbox" ${p.done ? "checked" : ""} ${canParts ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
-                        </span>
-                      </label>`).join("") : `<div class="text-[#8b93a5]">Parça kaydı yok${v.partsWaiting === "Evet" ? " (Parça bekleniyor)" : ""}.</div>`}
+                    ${v.expertise.parts.length ? v.expertise.parts.map((p) => {
+                      const h = p.handover || {};
+                      const canApprove = (isUsta() && h.mechanic === currentUser && h.status === "teslim_bekliyor") || (isAdmin() && h.status === "teslim_bekliyor");
+                      return `
+                        <div class="py-1.5 border-b border-white/5 last:border-0 space-y-1">
+                          <label class="flex items-center justify-between gap-2 cursor-pointer">
+                            <span class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-100"}">${p.code ? p.code + " " : ""}${p.text} ×${p.qty || 1}</span>
+                            <span class="flex items-center gap-2 shrink-0">
+                              <span class="${p.done ? "text-emerald-400" : "text-amber-300"}">${p.done ? "Geldi" : "Eksik"}</span>
+                              <input type="checkbox" ${p.done ? "checked" : ""} ${canParts ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
+                            </span>
+                          </label>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            ${handoverBadge(p)}
+                            ${canApprove ? `
+                              <button type="button" data-confirm-part="${v.id}|${p.id}|yes" class="px-2 py-0.5 rounded bg-emerald-500 text-[#0b0d12] text-[11px] font-semibold">Aldım</button>
+                              <button type="button" data-confirm-part="${v.id}|${p.id}|no" class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[11px]">Almadım</button>
+                            ` : ""}
+                          </div>
+                        </div>`;
+                    }).join("") : `<div class="text-[#8b93a5]">Parça kaydı yok${v.partsWaiting === "Evet" ? " (Parça bekleniyor)" : ""}.</div>`}
                   </div>
                   <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
                     <div class="font-medium text-sky-300">İşçilik Detayları (${v.expertise.labor.length})</div>
@@ -1358,6 +1539,7 @@
       else if (currentView === "bos") renderBosWorkspace();
       else if (currentView === "parts") renderPartsPage();
       else if (currentView === "report") renderReports();
+      else if (currentView === "logs") renderLogsPage();
     }
   </script>
 </body>
