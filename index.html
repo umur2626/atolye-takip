@@ -37,8 +37,9 @@
       </div>
       <form id="loginForm" class="space-y-3.5">
         <div>
-          <label class="block text-xs text-[#8b93a5] mb-1.5">Kullanıcı</label>
+          <label class="block text-xs text-[#8b93a5] mb-1.5">E-posta veya Kullanıcı</label>
           <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required
+            placeholder="umur@atolye.com veya umur"
             class="w-full rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm focus:outline-none focus:border-white/30" />
         </div>
         <div>
@@ -46,8 +47,8 @@
           <input id="password" type="password" autocomplete="current-password" required
             class="w-full rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm focus:outline-none focus:border-white/30" />
         </div>
-        <p id="loginError" class="text-xs text-rose-400 hidden">Kullanıcı adı veya şifre hatalı.</p>
-        <button type="submit" class="w-full mt-2 bg-white text-[#0b0d12] hover:bg-slate-200 font-semibold py-2.5 rounded-2xl text-sm transition">
+        <p id="loginError" class="text-xs text-rose-400 hidden">E-posta/kullanıcı adı veya şifre hatalı.</p>
+        <button id="loginSubmitBtn" type="submit" class="w-full mt-2 bg-white text-[#0b0d12] hover:bg-slate-200 font-semibold py-2.5 rounded-2xl text-sm transition">
           Giriş
         </button>
       </form>
@@ -254,7 +255,7 @@
       <form id="vehicleForm" class="space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <input id="plate" type="text" placeholder="Plaka (26 AJR 934)" required class="rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm uppercase" />
-          <input id="phone" type="tel" placeholder="Telefon" class="rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm" />
+          <input id="phone" type="tel" placeholder="Telefon (05xx...)" class="rounded-2xl bg-[#0b0d12] border border-white/10 text-white px-3.5 py-2.5 text-sm" />
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
           <label class="flex flex-col gap-1"><span class="text-[#8b93a5]">Mobil Onarım</span><select id="mobileRepair" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2"><option value="Yok">Yok</option><option value="Var">Var</option></select></label>
@@ -290,7 +291,8 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, doc, getDoc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyC0JmKUPg6zNZ6ZB_iWBhJPx590Vyv8A4o",
@@ -301,18 +303,6 @@
       appId: "1:70432900425:web:bf330406f71b1ff206c698"
     };
 
-    const ACCOUNTS = {
-      umur:    { pass: "K9x4", role: "admin", name: "Umur" },
-      ceren:   { pass: "M7p2", role: "admin", name: "Ceren" },
-      ali:     { pass: "T5n8", role: "parts", name: "Ali" },
-      ceylan:  { pass: "R3v9", role: "usta",  name: "Ceylan" },
-      mustafa: { pass: "H8c6", role: "usta",  name: "Mustafa" },
-      gurcan:  { pass: "B4z7", role: "usta",  name: "Gürcan" },
-      asim:    { pass: "Q2w5", role: "usta",  name: "Asım" },
-      sadi:    { pass: "J6y3", role: "usta",  name: "Sadi" },
-      aydin:   { pass: "N9d4", role: "usta",  name: "Aydın" },
-      mertcan: { pass: "F7k8", role: "usta",  name: "Mertcan" }
-    };
     const MECHANICS = ["ceylan", "mustafa", "gurcan", "asim", "sadi", "aydin", "mertcan"];
     const ALL_STATUSES = ["Sigorta Onayı", "Parça Durumu", "Onarımda", "Boyada", "Teslimat"];
     const STAGE_BAR_COLORS = {
@@ -323,35 +313,61 @@
     const NOTIFY_INTERVAL_MS = 2 * 24 * 60 * 60 * 1000;
     const STORAGE_KEY = "atolye_vehicles_v3";
     const RESET_KEY = "atolye_report_reset_at";
-    const USER_KEY = "atolye_user";
 
     const normUser = (u) => String(u || "").trim().toLocaleLowerCase("tr-TR");
+    const asciiSlug = (u) => normUser(u)
+      .replaceAll("ı", "i").replaceAll("ğ", "g").replaceAll("ü", "u")
+      .replaceAll("ş", "s").replaceAll("ö", "o").replaceAll("ç", "c");
+
+    function toMillis(val) {
+      if (!val) return 0;
+      if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+      if (typeof val === "object" && typeof val.toMillis === "function") return val.toMillis();
+      const parsed = Date.parse(String(val));
+      return Number.isNaN(parsed) ? 0 : parsed;
+    }
 
     let vehicles = [];
     let reportResetAt = Number(localStorage.getItem(RESET_KEY) || 0) || 0;
     let currentTab = "active";
     let currentView = "list";
     let reportPeriod = "weekly";
-    let currentUser = normUser(localStorage.getItem(USER_KEY));
+    let currentUser = "";
+    let currentRole = "usta";
+    let currentDisplayName = "";
+    let currentUid = "";
     let expandedIds = new Set();
     let pendingHandoverId = null;
     let adminBannerDismissed = false;
-    let sharedDocRef = null;
+    let unsubscribeShared = null;
     let saveQueue = Promise.resolve();
     let saveTimer = null;
     let lastLocalWriteAt = 0;
 
-    const roleOf = () => ACCOUNTS[currentUser]?.role || "usta";
-    const isAdmin = () => roleOf() === "admin";
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const sharedDocRef = doc(db, "atolye", "shared_state");
+
+    const roleOf = () => currentRole || "usta";
+    const isAdmin = () => roleOf() === "admin" || ["umur", "ceren"].includes(currentUser);
     const isUmur = () => currentUser === "umur";
-    const isPartsAdvisor = () => roleOf() === "parts";
-    const isUsta = () => roleOf() === "usta";
+    const isPartsAdvisor = () => roleOf() === "parts" || currentUser === "ali";
+    const isUsta = () => !isAdmin() && !isPartsAdvisor();
     const canManageParts = () => isAdmin() || isPartsAdvisor();
     const canTakeJobs = () => isUsta();
     const canHandoverJob = (v) => Boolean(v && !v.archived && v.assignedTo && (isAdmin() || isPartsAdvisor() || v.assignedTo === currentUser));
     const canModifyJob = (v) => Boolean(v && (isAdmin() || (isUsta() && v.assignedTo === currentUser)));
-    const displayName = (u) => ACCOUNTS[normUser(u)]?.name || u || "-";
-    const fmtDateTime = (ts) => ts ? new Date(Number(ts)).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "Kayıt yok";
+    const displayName = (u) => {
+      const k = asciiSlug(u);
+      if (k === currentUser && currentDisplayName) return currentDisplayName;
+      const map = { umur: "Umur", ceren: "Ceren", ali: "Ali", ceylan: "Ceylan", mustafa: "Mustafa", gurcan: "Gürcan", asim: "Asım", aydin: "Aydın", sadi: "Sadi", mertcan: "Mertcan" };
+      return map[k] || u || "-";
+    };
+    const fmtDateTime = (ts) => {
+      const ms = toMillis(ts);
+      return ms ? new Date(ms).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "Kayıt yok";
+    };
 
     function loadLocalVehicles() {
       try {
@@ -363,9 +379,9 @@
     loadLocalVehicles();
 
     function enqueueFirestoreSave() {
-      if (!sharedDocRef) return;
+      if (!auth.currentUser) return;
       const snapshot = JSON.parse(JSON.stringify(vehicles));
-      const resetStamp = reportResetAt;
+      const resetStamp = Number(reportResetAt || 0);
       const stamp = Date.now();
       lastLocalWriteAt = stamp;
       saveQueue = saveQueue.then(async () => {
@@ -374,8 +390,8 @@
             vehicles: snapshot,
             reportResetAt: resetStamp,
             updatedAt: stamp,
-            updatedBy: currentUser || "system"
-          });
+            updatedBy: currentUser || auth.currentUser.email || "system"
+          }, { merge: true });
         } catch (err) {
           console.error("Firestore save error:", err);
           const el = document.getElementById("syncStatus");
@@ -394,19 +410,18 @@
       else saveTimer = setTimeout(enqueueFirestoreSave, 180);
     }
 
-    try {
-      const app = initializeApp(firebaseConfig);
-      const db = getFirestore(app);
-      sharedDocRef = doc(db, "atolye", "shared_state");
-      onSnapshot(sharedDocRef, (snap) => {
+    function startSharedListener() {
+      if (unsubscribeShared) { unsubscribeShared(); unsubscribeShared = null; }
+      unsubscribeShared = onSnapshot(sharedDocRef, (snap) => {
         const el = document.getElementById("syncStatus");
         if (el) { el.textContent = "Canlı"; el.className = "text-[11px] text-emerald-400"; }
         if (!snap.exists()) return;
         const data = snap.data() || {};
         if (!Array.isArray(data.vehicles)) return;
-        if (data.updatedBy === currentUser && (Date.now() - (data.updatedAt || 0)) < 1200 && (Date.now() - lastLocalWriteAt) < 1200) return;
+        const remoteUpdatedAt = toMillis(data.updatedAt);
+        if (data.updatedBy === currentUser && (Date.now() - remoteUpdatedAt) < 1200 && (Date.now() - lastLocalWriteAt) < 1200) return;
         vehicles = data.vehicles;
-        reportResetAt = Number(data.reportResetAt || 0) || 0;
+        reportResetAt = toMillis(data.reportResetAt) || 0;
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles));
           localStorage.setItem(RESET_KEY, String(reportResetAt));
@@ -420,14 +435,12 @@
         const el = document.getElementById("syncStatus");
         if (el) { el.textContent = "Yerel"; el.className = "text-[11px] text-rose-400"; }
       });
-    } catch {
-      const el = document.getElementById("syncStatus");
-      if (el) { el.textContent = "Yerel"; el.className = "text-[11px] text-rose-400"; }
     }
 
     function ensureVehicleShape(v, now = Date.now()) {
+      const created = toMillis(v.createdAt) || now;
       if (!Array.isArray(v.stageHistory) || !v.stageHistory.length) {
-        v.stageHistory = [{ status: v.status || "Onarımda", startAt: v.createdAt || now, endAt: null, by: v.updatedBy || "umur" }];
+        v.stageHistory = [{ status: v.status || "Onarımda", startAt: created, endAt: null, by: v.updatedBy || "umur" }];
       }
       if (!Array.isArray(v.workLogs)) v.workLogs = [];
       if (!Array.isArray(v.notes)) v.notes = [];
@@ -436,8 +449,9 @@
       if (!Array.isArray(v.expertise.parts)) v.expertise.parts = [];
       if (!Array.isArray(v.expertise.labor)) v.expertise.labor = [];
       if (typeof v.partsLogisticsNote !== "string") v.partsLogisticsNote = "";
-      if (!v.lastNotifiedAt) v.lastNotifiedAt = v.createdAt || now;
-      v.assignedTo = v.assignedTo ? normUser(v.assignedTo) : null;
+      const notifMs = toMillis(v.lastNotifiedAt);
+      v.lastNotifiedAt = notifMs || created;
+      v.assignedTo = v.assignedTo ? asciiSlug(v.assignedTo) : null;
     }
 
     function pushAudit(v, action) {
@@ -462,10 +476,19 @@
       return null;
     }
 
-    function buildWhatsAppUrl(v) {
-      const digits = String(v.phone || "").replace(/\D/g, "");
+    function normalizeTrPhoneToWa(phone) {
+      let digits = String(phone || "").replace(/\D/g, "");
       if (!digits) return null;
-      const intl = digits.startsWith("90") ? digits : `90${digits.replace(/^0+/, "")}`;
+      if (digits.startsWith("0090")) digits = digits.slice(2);
+      if (digits.startsWith("90") && digits.length >= 12) return digits;
+      if (digits.startsWith("0") && digits.length === 11) return "9" + digits;
+      if (digits.length === 10 && digits.startsWith("5")) return "90" + digits;
+      return digits.length >= 10 ? digits : null;
+    }
+
+    function buildWhatsAppUrl(v) {
+      const intl = normalizeTrPhoneToWa(v.phone);
+      if (!intl) return null;
       const partLine = getMissingPartsSummary(v);
       const lines = [
         `Merhaba, ${v.plate} plakalı aracınızın güncel durumu: ${v.status}.`,
@@ -478,8 +501,8 @@
     }
 
     function getNotifyState(v) {
-      const ref = Number(v.lastNotifiedAt || v.createdAt || 0);
-      const elapsed = Math.max(0, Date.now() - ref);
+      const ref = toMillis(v.lastNotifiedAt) || toMillis(v.createdAt) || 0;
+      const elapsed = ref ? Math.max(0, Date.now() - ref) : NOTIFY_INTERVAL_MS;
       const days = Math.floor(elapsed / 86400000);
       return { due: elapsed >= NOTIFY_INTERVAL_MS, days, lastAt: ref };
     }
@@ -508,7 +531,7 @@
         return;
       }
       if (Notification.permission !== "granted") return;
-      const key = `atolye_wa_notify_${new Date().toISOString().slice(0, 10)}`;
+      const key = `atolye_wa_notify_${currentUser}_${new Date().toISOString().slice(0, 10)}`;
       if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, "1");
       try {
@@ -544,14 +567,16 @@
       document.getElementById("drawerBackdrop")?.classList.add("hidden");
       document.getElementById("sideDrawer")?.classList.add("hidden");
     }
-    function performLogout() {
-      try { localStorage.removeItem(USER_KEY); sessionStorage.clear(); } catch {}
-      currentUser = ""; currentView = "list"; expandedIds.clear(); pendingHandoverId = null;
+    async function performLogout() {
+      if (unsubscribeShared) { unsubscribeShared(); unsubscribeShared = null; }
+      try { sessionStorage.clear(); } catch {}
+      currentUser = ""; currentRole = "usta"; currentDisplayName = ""; currentUid = "";
+      currentView = "list"; expandedIds.clear(); pendingHandoverId = null;
       closeDrawer();
+      try { await signOut(auth); } catch {}
       document.getElementById("appScreen")?.classList.add("hidden");
       document.getElementById("loginScreen")?.classList.remove("hidden");
       document.getElementById("loginForm")?.reset();
-      window.location.replace(window.location.pathname + window.location.search);
     }
 
     document.getElementById("openDrawerBtn")?.addEventListener("click", openDrawer);
@@ -559,7 +584,7 @@
     document.getElementById("drawerBackdrop")?.addEventListener("click", closeDrawer);
     document.getElementById("logoutBtn")?.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); performLogout(); });
 
-    // --- GİRİŞ ---
+    // --- FIREBASE AUTH GİRİŞ & ROL ---
     function applyRoleUI() {
       const admin = isAdmin(), partsRole = isPartsAdvisor(), usta = isUsta();
       document.getElementById("topAddBtn")?.classList.toggle("hidden", !admin);
@@ -584,21 +609,56 @@
       applyRoleUI();
       switchView(isPartsAdvisor() ? "bos" : "list");
       switchTab(isUsta() ? "myJobs" : "active");
+      startSharedListener();
     }
 
-    if (currentUser && ACCOUNTS[currentUser]) showApp();
+    async function loadUserProfile(user) {
+      currentUid = user.uid;
+      const emailPrefix = asciiSlug((user.email || "").split("@")[0]);
+      currentUser = emailPrefix;
+      currentRole = ["umur", "ceren"].includes(emailPrefix) ? "admin" : emailPrefix === "ali" ? "parts" : "usta";
+      currentDisplayName = displayName(emailPrefix);
+      try {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists()) {
+          const d = snap.data() || {};
+          if (d.username) currentUser = asciiSlug(d.username);
+          if (d.role) currentRole = String(d.role).trim().toLowerCase();
+          if (d.name) currentDisplayName = String(d.name).trim();
+        }
+      } catch (err) {
+        console.warn("users/{uid} read fallback:", err);
+      }
+    }
 
-    document.getElementById("loginForm").addEventListener("submit", (e) => {
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        if (unsubscribeShared) { unsubscribeShared(); unsubscribeShared = null; }
+        document.getElementById("appScreen")?.classList.add("hidden");
+        document.getElementById("loginScreen")?.classList.remove("hidden");
+        return;
+      }
+      await loadUserProfile(user);
+      showApp();
+    });
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const u = normUser(document.getElementById("username").value);
-      const p = document.getElementById("password").value;
-      if (ACCOUNTS[u] && ACCOUNTS[u].pass === p) {
-        currentUser = u;
-        try { localStorage.setItem(USER_KEY, u); } catch {}
-        document.getElementById("loginError").classList.add("hidden");
-        showApp();
-      } else {
-        document.getElementById("loginError").classList.remove("hidden");
+      const btn = document.getElementById("loginSubmitBtn");
+      const errEl = document.getElementById("loginError");
+      errEl.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = "Giriş yapılıyor…";
+      try {
+        let raw = String(document.getElementById("username").value || "").trim().toLowerCase();
+        if (!raw.includes("@")) raw = `${asciiSlug(raw)}@atolye.com`;
+        const pass = document.getElementById("password").value;
+        await signInWithEmailAndPassword(auth, raw, pass);
+      } catch {
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Giriş";
       }
     });
 
@@ -733,7 +793,7 @@
       if (!v || !canHandoverJob(v)) return;
       ensureVehicleShape(v);
       const now = Date.now(), owner = v.assignedTo;
-      v.workLogs.unshift({ mechanic: owner, startAt: v.assignedAt || now, endAt: now, durationMs: Math.max(0, now - (v.assignedAt || now)), note: noteText });
+      v.workLogs.unshift({ mechanic: owner, startAt: toMillis(v.assignedAt) || now, endAt: now, durationMs: Math.max(0, now - (toMillis(v.assignedAt) || now)), note: noteText });
       v.notes.unshift({ by: currentUser, at: now, text: `[Devir] ${noteText}` });
       v.assignedTo = null; v.assignedAt = null; v.updatedBy = currentUser; v.updatedAt = now;
       pushAudit(v, `İşi bıraktı/devretti: ${noteText}`);
@@ -767,7 +827,7 @@
               ${partLine ? `<div class="text-[11px] text-amber-300">${partLine}</div>` : ""}
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
+              ${wa ? `<a href="${wa}" target="_blank" rel="noopener noreferrer" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
               ${admin && ns.due ? `<button type="button" data-notified="${v.id}" class="text-xs px-3 py-1.5 rounded-xl bg-amber-400 text-[#0b0d12] font-semibold">Haber Verildi</button>` : ""}
               ${!v.assignedTo && canTakeJobs() ? `<button type="button" data-take="${v.id}" class="text-xs px-3 py-1.5 rounded-xl bg-white text-[#0b0d12] font-semibold">Üstlen</button>` : ""}
             </div>
@@ -811,7 +871,7 @@
     function getPeriodRange(period) {
       const now = Date.now();
       const baseStart = period === "all" ? 0 : now - (period === "weekly" ? 7 : 30) * 86400000;
-      return { start: Math.max(baseStart, reportResetAt || 0), end: now };
+      return { start: Math.max(baseStart, toMillis(reportResetAt) || 0), end: now };
     }
     function fmtDuration(ms) { const mins = Math.round(ms / 60000); return `${Math.floor(mins / 60)}sa ${mins % 60}dk`; }
 
@@ -841,7 +901,7 @@
       const resetMeta = document.getElementById("reportResetMeta");
       if (resetMeta) {
         resetMeta.textContent = reportResetAt
-          ? `Son sıfırlama: ${new Date(reportResetAt).toLocaleString("tr-TR")}`
+          ? `Son sıfırlama: ${new Date(toMillis(reportResetAt)).toLocaleString("tr-TR")}`
           : "Sıfırlama kaydı yok";
       }
       document.getElementById("resetPerformanceBtn")?.classList.toggle("hidden", !isUmur());
@@ -851,8 +911,8 @@
         let workMs = 0; const plates = new Set();
         for (const v of vehicles) {
           ensureVehicleShape(v, end);
-          for (const l of v.workLogs) if (l.mechanic === m) { const s = Math.max(l.startAt || 0, start), e = Math.min(l.endAt || end, end); if (e > s) { workMs += calcNetWorkMs(s, e); plates.add(v.plate); } }
-          if (v.assignedTo === m && v.assignedAt) { const s = Math.max(v.assignedAt, start); if (end > s) { workMs += calcNetWorkMs(s, end); plates.add(v.plate); } }
+          for (const l of v.workLogs) if (asciiSlug(l.mechanic) === m) { const s = Math.max(toMillis(l.startAt) || 0, start), e = Math.min(toMillis(l.endAt) || end, end); if (e > s) { workMs += calcNetWorkMs(s, e); plates.add(v.plate); } }
+          if (v.assignedTo === m && v.assignedAt) { const s = Math.max(toMillis(v.assignedAt), start); if (end > s) { workMs += calcNetWorkMs(s, end); plates.add(v.plate); } }
         }
         const eff = netShiftMs > 0 ? Math.min(100, Math.round((workMs / netShiftMs) * 100)) : 0;
         return `<tr><td class="p-2 font-medium text-white">${displayName(m)}</td><td class="p-2">${plates.size}</td><td class="p-2 text-emerald-400">${fmtDuration(workMs)}</td><td class="p-2 text-[#8b93a5]">${fmtDuration(Math.max(0, netShiftMs - workMs))}</td><td class="p-2 font-semibold">${eff}%</td><td class="p-2 text-[#8b93a5]">${[...plates].join(", ") || "-"}</td></tr>`;
@@ -861,7 +921,7 @@
       document.getElementById("stageReportBody").innerHTML = vehicles.map((v) => {
         ensureVehicleShape(v, end);
         const totals = Object.fromEntries(ALL_STATUSES.map((s) => [s, 0]));
-        for (const seg of v.stageHistory) { const s = Math.max(seg.startAt || 0, start), e = Math.min(seg.endAt || end, end); if (e > s && totals[seg.status] !== undefined) totals[seg.status] += (e - s); }
+        for (const seg of v.stageHistory) { const s = Math.max(toMillis(seg.startAt) || 0, start), e = Math.min(toMillis(seg.endAt) || end, end); if (e > s && totals[seg.status] !== undefined) totals[seg.status] += (e - s); }
         const sumMs = Object.values(totals).reduce((a, b) => a + b, 0), h = (ms) => `${(ms / 3600000).toFixed(1)}s`;
         const bar = sumMs > 0 ? ALL_STATUSES.map((s) => `<div class="${STAGE_BAR_COLORS[s]} h-full" style="width:${((totals[s] / sumMs) * 100).toFixed(1)}%"></div>`).join("") : "";
         return `<tr><td class="p-2 font-medium text-white">${v.plate}</td><td class="p-2">${h(totals["Sigorta Onayı"])}</td><td class="p-2 text-amber-300">${h(totals["Parça Durumu"])}</td><td class="p-2 text-sky-300">${h(totals["Onarımda"])}</td><td class="p-2 text-fuchsia-300">${h(totals["Boyada"])}</td><td class="p-2 text-emerald-300">${h(totals["Teslimat"])}</td><td class="p-2 font-semibold text-white">${h(sumMs)}</td><td class="p-2"><div class="h-2 rounded-full overflow-hidden flex bg-white/10">${bar}</div></td></tr>`;
@@ -884,7 +944,7 @@
         try {
           const d = JSON.parse(ev.target.result);
           if (Array.isArray(d)) vehicles = d;
-          else if (d && Array.isArray(d.vehicles)) { vehicles = d.vehicles; reportResetAt = Number(d.reportResetAt || 0) || 0; }
+          else if (d && Array.isArray(d.vehicles)) { vehicles = d.vehicles; reportResetAt = toMillis(d.reportResetAt) || 0; }
           else throw 0;
           persistVehicles(true); render();
         } catch { alert("Geçersiz JSON."); }
@@ -1068,147 +1128,143 @@
       }).join("");
     }
 
-    function render() {
-      try {
-        const admin = isAdmin(), partsRole = isPartsAdvisor(), usta = isUsta();
-        const activeList = vehicles.filter((v) => !v.archived);
-        const myJobs = activeList.filter((v) => v.assignedTo === currentUser);
-        const idle = activeList.filter((v) => !v.assignedTo);
-        const busy = activeList.filter((v) => !!v.assignedTo);
-        const urgent = activeList.filter((v) => isVehicleUrgent(v));
-        const unnotified = admin ? getAdminUnnotifiedVehicles() : [];
+    function renderCounts() {
+      const active = vehicles.filter((v) => !v.archived);
+      const urgent = active.filter((v) => isVehicleUrgent(v));
+      const missingPartsCount = active.reduce((acc, v) => acc + (v.expertise?.parts?.filter((p) => !p.done).length || (v.partsWaiting === "Evet" ? 1 : 0)), 0);
 
+      const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val); };
+      setText("myJobsCount", active.filter((v) => v.assignedTo === currentUser).length);
+      setText("idleCount", active.filter((v) => !v.assignedTo).length);
+      setText("busyCount", active.filter((v) => Boolean(v.assignedTo)).length);
+      setText("activeCount", active.length);
+      setText("partsCount", active.filter((v) => v.partsWaiting === "Evet" || (v.expertise?.parts || []).some((p) => !p.done)).length);
+      setText("readyRepairCount", active.filter((v) => isReadyForRepair(v)).length);
+      setText("mechCount", active.filter((v) => v.mechanicalDamage === "Evet").length);
+      setText("glassCount", active.filter((v) => v.glassDamage === "Evet").length);
+      setText("urgentCount", urgent.length);
+      setText("archivedCount", vehicles.filter((v) => v.archived).length);
+      setText("topUrgentCount", urgent.length);
+      setText("drawerMissingPartsBadge", missingPartsCount);
+
+      const banner = document.getElementById("adminNotifyBanner");
+      const unnotified = getAdminUnnotifiedVehicles();
+      if (isAdmin() && unnotified.length > 0 && !adminBannerDismissed) {
+        banner?.classList.remove("hidden");
+        setText("adminNotifyBannerText", `${unnotified.length} araçta 2 gündür haber kaydı yok (${unnotified.slice(0, 4).map((v) => v.plate).join(", ")}).`);
+        const oldest = Math.min(...unnotified.map((v) => getNotifyState(v).lastAt || Date.now()));
+        setText("adminNotifyBannerMeta", `En eski son haber: ${fmtDateTime(oldest)}`);
         maybeNotifyAdminBrowser(unnotified);
-
-        const banner = document.getElementById("adminNotifyBanner");
-        if (banner) {
-          if (admin && unnotified.length && !adminBannerDismissed) {
-            banner.classList.remove("hidden");
-            const plates = unnotified.slice(0, 4).map((v) => v.plate).join(", ");
-            const oldest = Math.min(...unnotified.map((v) => getNotifyState(v).lastAt || Date.now()));
-            document.getElementById("adminNotifyBannerText").textContent =
-              `${unnotified.length} araçta 2 gündür haber verilmedi (${plates}${unnotified.length > 4 ? "…" : ""}) — müşteriye haber ver.`;
-            document.getElementById("adminNotifyBannerMeta").textContent =
-              `En son haber verilen zaman: ${fmtDateTime(oldest)}`;
-          } else {
-            banner.classList.add("hidden");
-          }
-        }
-
-        const missingTotal = activeList.reduce((acc, v) => { ensureVehicleShape(v); const m = v.expertise.parts.filter((p) => !p.done).length; return acc + (m || (v.partsWaiting === "Evet" ? 1 : 0)); }, 0);
-        document.getElementById("drawerMissingPartsBadge").textContent = missingTotal;
-        document.getElementById("topUrgentCount").textContent = urgent.length;
-        document.getElementById("myJobsCount").textContent = myJobs.length;
-        document.getElementById("idleCount").textContent = idle.length;
-        document.getElementById("busyCount").textContent = busy.length;
-        document.getElementById("activeCount").textContent = activeList.length;
-        document.getElementById("partsCount").textContent = activeList.filter((v) => v.partsWaiting === "Evet").length;
-        document.getElementById("readyRepairCount").textContent = activeList.filter(isReadyForRepair).length;
-        document.getElementById("mechCount").textContent = activeList.filter((v) => v.mechanicalDamage === "Evet").length;
-        document.getElementById("glassCount").textContent = activeList.filter((v) => v.glassDamage === "Evet").length;
-        document.getElementById("urgentCount").textContent = urgent.length;
-        document.getElementById("archivedCount").textContent = vehicles.filter((v) => v.archived).length;
-
-        if (currentView === "bos") { renderBosWorkspace(); return; }
-        if (currentView === "parts") { renderPartsPage(); return; }
-        if (currentView === "report") { renderReports(); return; }
-
-        const map = { myJobs, idle, busy, active: activeList, parts: activeList.filter((v) => v.partsWaiting === "Evet"), readyRepair: activeList.filter(isReadyForRepair), mech: activeList.filter((v) => v.mechanicalDamage === "Evet"), glass: activeList.filter((v) => v.glassDamage === "Evet"), urgent, archived: vehicles.filter((v) => v.archived) };
-        const list = map[currentTab] || (usta ? myJobs : activeList);
-        const container = document.getElementById("vehicleList");
-        if (!list.length) { container.innerHTML = `<div class="apple-card rounded-3xl p-8 text-center text-sm text-[#8b93a5]">Bu görünümde araç yok.</div>`; return; }
-
-        container.innerHTML = list.map((v) => {
-          ensureVehicleShape(v);
-          const open = expandedIds.has(v.id);
-          const canModify = canModifyJob(v), canParts = canManageParts(), canHandover = canHandoverJob(v);
-          const allowed = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
-          const arrivedCount = v.expertise.parts.filter((p) => p.done).length;
-          const doneLabor = v.expertise.labor.filter((l) => l.done).length;
-          const ns = getNotifyState(v);
-          const wa = buildWhatsAppUrl(v);
-          const partLine = getMissingPartsSummary(v);
-
-          return `
-            <article class="apple-card rounded-3xl overflow-hidden ${isVehicleUrgent(v) ? "urgent-ring" : ""}">
-              <div class="px-4 py-3.5 flex items-center justify-between gap-3">
-                <button type="button" data-expand="${v.id}" class="flex-1 min-w-0 text-left flex items-center gap-3 flex-wrap">
-                  <span class="text-base font-semibold text-white tracking-tight">${v.plate}</span>
-                  <span class="text-xs px-2.5 py-0.5 rounded-full bg-white/8 text-slate-200">${v.status}</span>
-                  <span class="text-xs text-[#8b93a5]">${v.deliveryDate || "-"}</span>
-                  ${admin && ns.due ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300">${ns.days}g haber ver</span>` : ""}
-                  ${v.expertise.parts.length ? `<span class="text-xs text-amber-300/90">P ${arrivedCount}/${v.expertise.parts.length}</span>` : ""}
-                  <span class="text-xs text-[#8b93a5]">${open ? "▴" : "▾"}</span>
-                </button>
-                <div class="flex items-center gap-2 shrink-0">
-                  ${!v.archived && !v.assignedTo && canTakeJobs() ? `<button type="button" data-take="${v.id}" class="text-xs px-3 py-1.5 rounded-full bg-white text-[#0b0d12] font-semibold">Üstlen</button>` : `<span class="text-xs text-[#8b93a5]">${v.assignedTo ? displayName(v.assignedTo) : "Boşta"}</span>`}
-                </div>
-              </div>
-
-              ${open ? `
-                <div class="px-4 pb-4 pt-2 border-t border-white/8 space-y-3.5 text-xs">
-                  ${admin ? `<div class="text-[11px] text-[#8b93a5]">Son haber: <strong class="text-slate-200">${fmtDateTime(ns.lastAt)}</strong>${v.lastNotifiedBy ? ` · ${displayName(v.lastNotifiedBy)}` : ""}</div>` : ""}
-                  ${partLine ? `<div class="rounded-2xl bg-amber-500/8 border border-amber-500/20 px-3.5 py-2 text-amber-200">${partLine}</div>` : ""}
-                  ${v.partsLogisticsNote ? `<div class="rounded-2xl bg-amber-500/8 border border-amber-500/20 px-3.5 py-2 text-amber-200">Parça notu: ${v.partsLogisticsNote}</div>` : ""}
-
-                  <div class="flex flex-wrap gap-2">
-                    ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="px-3.5 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 font-medium inline-flex items-center gap-1.5"><span>WhatsApp</span></a>` : ""}
-                    ${admin && ns.due ? `<button type="button" data-notified="${v.id}" class="px-3.5 py-1.5 rounded-full bg-amber-400 text-[#0b0d12] font-semibold">Haber Verildi</button>` : ""}
-                    ${canHandover ? `<button type="button" data-handover="${v.id}" class="px-3.5 py-1.5 rounded-full bg-white/8 text-white">Bırak / Devret</button>` : ""}
-                    ${canParts ? `<button type="button" data-open-bos="${v.id}" class="px-3.5 py-1.5 rounded-full bg-sky-500/15 text-sky-300">BOS'ta Aç</button>` : ""}
-                  </div>
-
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <label class="flex flex-col gap-1"><span class="text-[#8b93a5]">Durum</span><select ${canModify ? "" : "disabled"} data-field="${v.id}|status" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2 disabled:opacity-50">${allowed.map((s) => `<option value="${s}" ${v.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label>
-                    <label class="flex flex-col gap-1"><span class="text-[#8b93a5]">Parça</span><select ${canModify || canParts ? "" : "disabled"} data-field="${v.id}|partsWaiting" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2 disabled:opacity-50"><option value="Hayır" ${v.partsWaiting === "Hayır" ? "selected" : ""}>Beklemiyor</option><option value="Evet" ${v.partsWaiting === "Evet" ? "selected" : ""}>Bekliyor</option></select></label>
-                    <label class="flex flex-col gap-1"><span class="text-[#8b93a5]">Mobil</span><select ${canModify ? "" : "disabled"} data-field="${v.id}|mobileRepair" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2 disabled:opacity-50"><option value="Yok" ${v.mobileRepair === "Yok" ? "selected" : ""}>Yok</option><option value="Var" ${v.mobileRepair === "Var" ? "selected" : ""}>Var</option></select></label>
-                    <label class="flex flex-col gap-1"><span class="text-[#8b93a5]">Teslim</span><input type="date" value="${v.deliveryDate || ""}" ${admin ? "" : "disabled"} data-field="${v.id}|deliveryDate" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-1.5 disabled:opacity-50" /></label>
-                  </div>
-
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
-                      <div class="font-medium text-amber-300">Parçalar (${arrivedCount}/${v.expertise.parts.length})</div>
-                      ${v.expertise.parts.length ? v.expertise.parts.map((p) => `
-                        <label class="flex items-center justify-between gap-2 cursor-pointer">
-                          <span class="${p.done ? "line-through text-[#8b93a5]" : "text-slate-200"}">${p.code ? p.code + " " : ""}${p.text}</span>
-                          <input type="checkbox" ${p.done ? "checked" : ""} ${canParts ? "" : "disabled"} data-part-toggle="${v.id}|${p.id}" />
-                        </label>`).join("") : `<div class="text-[#8b93a5]">Yok</div>`}
-                    </div>
-                    <div class="apple-subtle rounded-2xl p-3 space-y-1.5">
-                      <div class="font-medium text-sky-300">İşçilik (${doneLabor}/${v.expertise.labor.length})</div>
-                      ${v.expertise.labor.length ? v.expertise.labor.map((l) => `
-                        <label class="flex items-center justify-between gap-2 cursor-pointer">
-                          <span class="${l.done ? "line-through text-[#8b93a5]" : "text-slate-200"}">${l.text}</span>
-                          <input type="checkbox" ${l.done ? "checked" : ""} ${canModify ? "" : "disabled"} data-labor-toggle="${v.id}|${l.id}" />
-                        </label>`).join("") : `<div class="text-[#8b93a5]">Yok</div>`}
-                    </div>
-                  </div>
-
-                  ${canModify ? `
-                    <div class="flex gap-2">
-                      <input id="noteInput_${v.id}" type="text" placeholder="Not yaz..." class="flex-1 rounded-xl bg-[#0b0d12] border border-white/10 text-white px-3 py-2" />
-                      <button type="button" data-publish-note="${v.id}" class="px-4 py-2 rounded-xl bg-white text-[#0b0d12] font-semibold">Yayınla</button>
-                    </div>
-                  ` : ""}
-
-                  ${v.notes.length ? `<div class="apple-subtle rounded-2xl p-3 space-y-1">${v.notes.slice(0, 4).map((n) => `<div class="text-slate-300"><strong class="text-white">${displayName(n.by)}:</strong> ${n.text}</div>`).join("")}</div>` : ""}
-
-                  ${admin ? `
-                    <div class="flex justify-end gap-2 pt-2 border-t border-white/8">
-                      <button type="button" data-archive="${v.id}" class="px-3 py-1 rounded-xl bg-white/5 text-slate-300">${v.archived ? "Geri Al" : "Arşivle"}</button>
-                      <button type="button" data-delete="${v.id}" class="px-3 py-1 rounded-xl bg-rose-500/10 text-rose-300">Sil</button>
-                    </div>
-                  ` : ""}
-                </div>
-              ` : ""}
-            </article>
-          `;
-        }).join("");
-      } catch (err) {
-        console.error("Render error:", err);
-        const container = document.getElementById("vehicleList");
-        if (container) container.innerHTML = `<div class="apple-card rounded-3xl p-6 text-xs text-rose-300">Liste çiziminde hata oluştu, sayfa yenilenebilir.</div>`;
+      } else {
+        banner?.classList.add("hidden");
       }
+    }
+
+    function renderVehicleList() {
+      const listEl = document.getElementById("vehicleList");
+      if (!listEl) return;
+      let items = vehicles.filter((v) => currentTab === "archived" ? Boolean(v.archived) : !v.archived);
+      if (currentTab === "myJobs") items = items.filter((v) => v.assignedTo === currentUser);
+      else if (currentTab === "idle") items = items.filter((v) => !v.assignedTo);
+      else if (currentTab === "busy") items = items.filter((v) => Boolean(v.assignedTo));
+      else if (currentTab === "parts") items = items.filter((v) => v.partsWaiting === "Evet" || (v.expertise?.parts || []).some((p) => !p.done));
+      else if (currentTab === "readyRepair") items = items.filter((v) => isReadyForRepair(v));
+      else if (currentTab === "mech") items = items.filter((v) => v.mechanicalDamage === "Evet");
+      else if (currentTab === "glass") items = items.filter((v) => v.glassDamage === "Evet");
+      else if (currentTab === "urgent") items = items.filter((v) => isVehicleUrgent(v));
+
+      if (!items.length) {
+        listEl.innerHTML = `<div class="apple-card rounded-3xl p-8 text-center text-xs text-[#8b93a5]">Bu sekmede araç yok.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map((v) => {
+        ensureVehicleShape(v);
+        const urgent = isVehicleUrgent(v);
+        const ns = getNotifyState(v);
+        const wa = buildWhatsAppUrl(v);
+        const expanded = expandedIds.has(v.id);
+        const canMod = canModifyJob(v);
+        const canParts = canManageParts();
+        const allowedStatuses = getAllowedStatuses(v.mobileRepair, v.glassDamage, v.partsWaiting);
+        const statusOpts = allowedStatuses.includes(v.status) ? allowedStatuses : [v.status, ...allowedStatuses];
+        const missingParts = v.expertise.parts.filter((p) => !p.done).length;
+
+        return `
+          <article class="apple-card rounded-3xl p-4 space-y-3 ${urgent ? "urgent-ring" : ""}">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-base font-semibold text-white">${v.plate}</span>
+                  <span class="text-xs px-2.5 py-0.5 rounded-full bg-white/8 text-slate-200">${v.status}</span>
+                  ${missingParts ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">${missingParts} parça</span>` : ""}
+                  ${isAdmin() && ns.due ? `<span class="text-xs px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">${ns.days}g haber yok</span>` : ""}
+                </div>
+                <div class="text-xs text-[#8b93a5]">
+                  Usta: <strong class="text-slate-200 font-medium">${displayName(v.assignedTo)}</strong> · Teslim: ${v.deliveryDate || "-"} · Son haber: ${fmtDateTime(ns.lastAt)}
+                </div>
+                ${v.note ? `<div class="text-xs text-slate-300">${v.note}</div>` : ""}
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${wa ? `<a href="${wa}" target="_blank" rel="noopener noreferrer" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 font-medium">WhatsApp</a>` : ""}
+                ${isAdmin() && ns.due ? `<button type="button" data-notified="${v.id}" class="text-xs px-2.5 py-1.5 rounded-xl bg-amber-400 text-[#0b0d12] font-semibold">Haber Verildi</button>` : ""}
+                ${!v.archived && !v.assignedTo && canTakeJobs() ? `<button type="button" data-take="${v.id}" class="text-xs px-3 py-1.5 rounded-xl bg-white text-[#0b0d12] font-semibold">Üstlen</button>` : ""}
+                ${canHandoverJob(v) ? `<button type="button" data-handover="${v.id}" class="text-xs px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 font-medium">Devret</button>` : ""}
+                <button type="button" data-expand="${v.id}" class="text-xs px-2.5 py-1.5 rounded-xl bg-white/8 text-slate-200">${expanded ? "Kapat" : "Detay"}</button>
+              </div>
+            </div>
+
+            ${expanded ? `
+              <div class="pt-3 border-t border-white/10 space-y-3 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <label class="flex flex-col gap-1">
+                    <span class="text-[#8b93a5]">Durum</span>
+                    <select data-field="${v.id}|status" ${canMod ? "" : "disabled"} class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2">
+                      ${statusOpts.map((s) => `<option value="${s}" ${v.status === s ? "selected" : ""}>${s}</option>`).join("")}
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1">
+                    <span class="text-[#8b93a5]">Yedek Parça</span>
+                    <select data-field="${v.id}|partsWaiting" ${canParts || canMod ? "" : "disabled"} class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2">
+                      <option value="Hayır" ${v.partsWaiting === "Hayır" ? "selected" : ""}>Beklemiyor</option>
+                      <option value="Evet" ${v.partsWaiting === "Evet" ? "selected" : ""}>Bekliyor</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1">
+                    <span class="text-[#8b93a5]">Telefon</span>
+                    <input type="tel" value="${v.phone || ""}" ${isAdmin() ? "" : "disabled"} data-field="${v.id}|phone" class="rounded-xl bg-[#0b0d12] border border-white/10 text-white px-2.5 py-2" />
+                  </label>
+                </div>
+
+                <div class="flex gap-2">
+                  <input id="noteInput_${v.id}" type="text" placeholder="Yeni işlem / müşteri notu..." ${canMod ? "" : "disabled"} class="flex-1 rounded-xl bg-[#0b0d12] border border-white/10 text-white px-3 py-2" />
+                  ${canMod ? `<button type="button" data-publish-note="${v.id}" class="px-3.5 py-2 rounded-xl bg-white text-[#0b0d12] font-semibold">Not Ekle</button>` : ""}
+                </div>
+
+                ${v.notes.length ? `<div class="apple-subtle rounded-2xl p-3 space-y-1">${v.notes.slice(0, 5).map((n) => `<div class="text-slate-200"><span class="text-[#8b93a5]">${fmtDateTime(n.at)} · ${displayName(n.by)}:</span> ${n.text}</div>`).join("")}</div>` : ""}
+
+                ${isAdmin() ? `
+                  <div class="flex items-center justify-between pt-1">
+                    <button type="button" data-open-bos="${v.id}" class="text-sky-300 hover:underline">BOS Ekspertizde Aç</button>
+                    <div class="flex gap-2">
+                      <button type="button" data-archive="${v.id}" class="px-3 py-1.5 rounded-xl bg-white/8 text-slate-200">${v.archived ? "Arşivden Çıkar" : "Arşivle"}</button>
+                      <button type="button" data-delete="${v.id}" class="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-300">Sil</button>
+                    </div>
+                  </div>
+                ` : ""}
+              </div>
+            ` : ""}
+          </article>
+        `;
+      }).join("");
+    }
+
+    function render() {
+      renderCounts();
+      if (currentView === "list") renderVehicleList();
+      else if (currentView === "bos") renderBosWorkspace();
+      else if (currentView === "parts") renderPartsPage();
+      else if (currentView === "report") renderReports();
     }
   </script>
 </body>
